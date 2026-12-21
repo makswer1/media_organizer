@@ -1,0 +1,22 @@
+# Виртуальное окружение и Python-кеши
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Кеши линтеров и тестов
+.mypy_cache/
+.pytest_cache/
+.pytest-tmp/
+.ruff_cache/
+
+# Личный конфиг и локальные БД
+config.yaml
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Крупные внешние бинарники (ffmpeg 83.6 МБ)
+tools/ffmpeg/

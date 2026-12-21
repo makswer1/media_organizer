@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Media Organizer v2</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('mo2_theme') || 'dark';
+        if (t !== 'dark' && t !== 'gray' && t !== 'light') t = 'dark';
+        document.documentElement.dataset.theme = t;
+      } catch (e) {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-col">
+      <div class="brand">
+        <span class="brand-icon">▣</span>
+        <span class="brand-title">Media Organizer <span class="ver">v2</span></span>
+      </div>
+      <button type="button" class="btn guide-btn" id="btn-open-guide" data-tip="Понятная пошаговая инструкция со схемой работы и горячими клавишами">📖 Инструкция</button>
+    </div>
+    <nav class="stepper" id="main-stepper">
+      <button type="button" class="step-btn active" data-view="start" data-tip="Настройка папок, режима автоотбора, запуск сканирования и общая сводка">
+        <span class="step-num">1</span> Старт
+      </button>
+      <button type="button" class="step-btn" data-view="review" data-tip="Разбор серий/дублей, неудачных кадров, файлов без даты, автоудаления и склейки видео">
+        <span class="step-num">2</span> Разбор <span class="pill-count" id="nav-review-cnt">0</span>
+      </button>
+      <button type="button" class="step-btn" data-view="folders" data-tip="Назначение папок/событий по месяцам, предпросмотр путей и запуск переноса">
+        <span class="step-num">3</span> Папки и перенос
+      </button>
+      <button type="button" class="step-btn" data-view="history" data-tip="История выполненных переносов, откат (Undo) и безопасная очистка корзины">
+        <span class="step-num">4</span> История и корзина
+      </button>
+    </nav>
+    <div class="topbar-right">
+      <div class="theme-switch" role="group" aria-label="Выбор темы">
+        <button type="button" class="theme-btn" data-theme-pick="dark" data-tip="Тёмная тема — удобно для вечернего просмотра фото">🌙</button>
+        <button type="button" class="theme-btn" data-theme-pick="gray" data-tip="Нейтрально-серая тема (как в Lightroom) — не искажает яркость и цвет снимков">◐</button>
+        <button type="button" class="theme-btn" data-theme-pick="light" data-tip="Светлая тема — высокая читаемость днём">☀</button>
+      </div>
+      <span id="global-status" class="status-dot" data-tip="Текущий статус фоновых задач">Готов</span>
+    </div>
+  </header>
+
+  <!-- Global Live Progress Banner (visible on ALL screens while any task runs) -->
+  <div id="global-task-banner" class="global-banner hidden">
+    <div class="gb-inner">
+      <div class="gb-head">
+        <div class="gb-title-wrap">
+          <span class="pulse-dot"></span>
+          <strong id="gb-title">Выполняется задача...</strong>
+          <span id="gb-elapsed" class="muted small">00:00</span>
+          <span id="gb-eta" class="muted small"></span>
+        </div>
+        <div class="gb-actions">
+          <button type="button" class="btn secondary sm" id="gb-log-toggle" data-tip="Показать или скрыть живой журнал выполнения">Лог</button>
+          <button type="button" class="btn danger sm" id="gb-cancel" data-tip="Остановить текущую задачу (файлы останутся в безопасном состоянии)">⏹ Стоп</button>
+        </div>
+      </div>
+      <div class="progress-track">
+        <div id="gb-bar" class="progress-bar"></div>
+      </div>
+      <div class="gb-meta">
+        <span id="gb-counter" class="small">0 / 0</span>
+        <span id="gb-current" class="muted small truncate"></span>
+      </div>
+      <div id="gb-sub-wrap" class="gb-sub hidden">
+        <div class="progress-track thin">
+          <div id="gb-sub-bar" class="progress-bar sub"></div>
+        </div>
+        <div class="gb-sub-text small" id="gb-sub-detail"></div>
+      </div>
+      <pre id="gb-log" class="log-box gb-log hidden"></pre>
+    </div>
+  </div>
+
+  <main class="container">
+    <!-- ==================== VIEW 1: START ==================== -->
+    <section id="view-start" class="view active">
+      <div class="hero-grid">
+        <div class="card">
+          <h2>Рабочие папки</h2>
+          <p class="muted">Всего три папки — всё лишнее попадает только в единую корзину с возможностью отката.</p>
+
+          <label class="field-label" for="cfg-sources">Входящие (по одной папке на строку)</label>
+          <textarea id="cfg-sources" rows="2" placeholder="Y:\ftp" data-tip="Папки-источники с новыми фото и видео, которые нужно разобрать"></textarea>
+
+          <label class="field-label" for="cfg-archive">Архив (структура 5-летка / Год / YYYY-MM)</label>
+          <input id="cfg-archive" type="text" placeholder="Y:\Основные альбомы" data-tip="Основной архив — во время сканирования только читается для поиска дублей и событий">
+
+          <label class="field-label" for="cfg-trash">Корзина (удаляемое складывается сюда)</label>
+          <input id="cfg-trash" type="text" placeholder="Y:\_Корзина" data-tip="Все дубли, неудачные кадры и исходники склеенных видео временно переносятся сюда">
+
+          <details class="adv-settings">
+            <summary>⚙ Дополнительные настройки (часовой пояс, пропуск свежих)</summary>
+            <div class="field-row">
+              <div>
+                <label class="field-label" for="cfg-tz">Домашний часовой пояс</label>
+                <select id="cfg-tz" data-tip="Используется как пояс по умолчанию, когда в самом файле нет метки часового пояса (например, UTC-видео без android/apple тега)"></select>
+              </div>
+              <div>
+                <label class="field-label" for="cfg-skip-recent">Пропуск свежих (сек)</label>
+                <input id="cfg-skip-recent" type="number" min="0" step="30" data-tip="Не трогать файлы, изменённые недавно (защита от недокачанных загрузок с телефона/FTP)">
+              </div>
+            </div>
+          </details>
+
+          <label class="field-label">Режим автоотбора</label>
+          <div class="seg-group" id="preset-group">
+            <button type="button" class="seg-btn" data-mode="cautious" data-tip="Только самые очевидные дубли и сильный смаз. Максимум контроля">Осторожный</button>
+            <button type="button" class="seg-btn active" data-mode="balanced" data-tip="Оптимальный баланс: автовыбор лучшего кадра, спорные серии ждут подтверждения">Сбалансированный</button>
+            <button type="button" class="seg-btn" data-mode="aggressive" data-tip="Явный смаз, закрытые глаза и копии из мессенджеров сразу уходят в «Автоудаление»">Агрессивный</button>
+          </div>
+          <p class="muted small" id="preset-desc">
+            Лучший кадр в серии выбирается автоматически, а спорные серии ждут вашего быстрого подтверждения.
+          </p>
+
+          <div class="actions-row">
+            <button type="button" id="btn-scan" class="btn primary lg" data-tip="Сохранить настройки и просканировать входящие (файлы на диске НЕ перемещаются)">▶ Сканировать</button>
+            <button type="button" id="btn-save-cfg" class="btn secondary" data-tip="Сохранить текущие папки и режим автоотбора в config.yaml">💾 Сохранить</button>
+            <button type="button" id="btn-cancel-task" class="btn danger hidden" data-tip="Остановить текущее сканирование или перенос">⏹ Стоп</button>
+          </div>
+          <p id="cfg-feedback" class="feedback"></p>
+
+          <div class="diag-row" id="diag-badges"></div>
+        </div>
+
+        <div class="card">
+          <h2>Прогресс и сводка</h2>
+          <div id="task-panel" class="task-panel hidden">
+            <div class="task-head">
+              <strong id="task-stage">Подготовка...</strong>
+              <span id="task-eta" class="muted small"></span>
+            </div>
+            <div class="progress-track">
+              <div id="task-bar" class="progress-bar"></div>
+            </div>
+            <div class="task-sub">
+              <span id="task-counter" class="muted">0 / 0</span>
+              <span id="task-current" class="muted truncate"></span>
+            </div>
+            <div id="task-sub-wrap" class="gb-sub hidden">
+              <div class="progress-track thin">
+                <div id="task-sub-bar" class="progress-bar sub"></div>
+              </div>
+              <div class="gb-sub-text small" id="task-sub-detail"></div>
+            </div>
+            <pre id="task-log" class="log-box"></pre>
+          </div>
+
+          <div id="summary-panel">
+            <p class="muted" id="summary-empty">Нет готового скана. Укажите папки и нажмите «Сканировать».</p>
+            <div id="summary-cards" class="stat-grid hidden">
+              <div class="stat-card green span-2" data-jump="folders" data-tip="Перейти к выбору папок и переносу отобранных файлов">
+                <div class="stat-val" id="sum-keep">0</div>
+                <div class="stat-lbl">В архив</div>
+                <div class="stat-sub" id="sum-keep-sub"></div>
+              </div>
+              <div class="stat-card" data-jump="folders" data-tip="Всего просканировано медиафайлов во входящих">
+                <div class="stat-val" id="sum-total">0</div>
+                <div class="stat-lbl">Всего найдено</div>
+                <div class="stat-sub" id="sum-total-sub"></div>
+              </div>
+              <div class="stat-card amber" data-jump="series" data-tip="Открыть разбор похожих кадров и серий с синхронным зумом">
+                <div class="stat-val" id="sum-series">0</div>
+                <div class="stat-lbl">Серий на выбор</div>
+                <div class="stat-sub" id="sum-series-sub"></div>
+              </div>
+              <div class="stat-card red" data-jump="bad" data-tip="Открыть сетку смазанных, тёмных кадров, закрытых глаз и скриншотов">
+                <div class="stat-val" id="sum-bad">0</div>
+                <div class="stat-lbl">Неудачных кадров</div>
+                <div class="stat-sub" id="sum-bad-sub"></div>
+              </div>
+              <div class="stat-card blue" data-jump="no_date" data-tip="Открыть файлы без надёжной даты съёмки">
+                <div class="stat-val" id="sum-nodate">0</div>
+                <div class="stat-lbl">Без даты</div>
+                <div class="stat-sub" id="sum-nodate-sub"></div>
+              </div>
+              <div class="stat-card muted-card" data-jump="auto_trash" data-tip="Просмотреть точные дубли, копии из архива и битые файлы">
+                <div class="stat-val" id="sum-autotrash">0</div>
+                <div class="stat-lbl">Автоудаление</div>
+                <div class="stat-sub" id="sum-autotrash-sub"></div>
+              </div>
+              <div class="stat-card accent" data-jump="concat" data-tip="Открыть группы видео (1 час, одна тема) для склейки в одно видео">
+                <div class="stat-val" id="sum-concat">0</div>
+                <div class="stat-lbl">Групп склейки видео</div>
+                <div class="stat-sub" id="sum-concat-sub"></div>
+              </div>
+              <div class="stat-card accent" data-tip="Сколько места будет перемещено в корзину (освободится после очистки корзины)">
+                <div class="stat-val" id="sum-freed">0 МБ</div>
+                <div class="stat-lbl">Освободится в корзину</div>
+                <div class="stat-sub" id="sum-freed-sub"></div>
+              </div>
+            </div>
+            <div class="actions-row hidden" id="summary-cta">
+              <button type="button" class="btn primary lg" id="btn-go-review" data-tip="Начать быстрый разбор серий, неудачных кадров и видео">Перейти к разбору →</button>
+              <button type="button" class="btn secondary" id="btn-go-folders" data-tip="Пропустить ручной разбор и сразу перейти к настройке папок и переносу">Сразу к папкам</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: REVIEW ==================== -->
+    <section id="view-review" class="view">
+      <div class="subbar">
+        <div class="subtabs">
+          <button type="button" class="subtab active" data-tab="series" data-tip="Похожие кадры и серии: выбор лучшего снимка с зумом 2 фото по глазам">
+            Серии и дубли <span class="tab-cnt" id="cnt-series">0</span>
+          </button>
+          <button type="button" class="subtab" data-tab="bad" data-tip="Смазанные, тёмные, пересвеченные кадры, закрытые глаза, скриншоты и короткие видео">
+            Неудачные кадры <span class="tab-cnt" id="cnt-bad">0</span>
+          </button>
+          <button type="button" class="subtab" data-tab="no_date" data-tip="Файлы без EXIF и даты в имени — можно подставить дату соседей в один клик">
+            Без даты <span class="tab-cnt" id="cnt-no_date">0</span>
+          </button>
+          <button type="button" class="subtab" data-tab="auto_trash" data-tip="Точные дубли, уже существующие в архиве файлы и битые файлы">
+            Автоудаление <span class="tab-cnt" id="cnt-auto_trash">0</span>
+          </button>
+          <button type="button" class="subtab" data-tab="concat" data-tip="Склейка видео одной темы (до 1 часа) по времени первого клипа и ручная сборка групп">
+            🎬 Склейка видео <span class="tab-cnt" id="cnt-concat">0</span>
+          </button>
+        </div>
+        <div class="subbar-right">
+          <span class="mini-sum" id="review-steps-progress"></span>
+          <span class="mini-sum" id="review-mini-sum"></span>
+          <button type="button" class="btn secondary sm" id="btn-review-next-step" data-tip="Перейти к следующему непросмотренному разделу разбора">След. раздел →</button>
+          <button type="button" class="btn secondary sm" id="btn-back-start" data-tip="Вернуться к настройкам и сводке (шаг 1)">← Старт</button>
+          <button type="button" class="btn primary sm" id="btn-to-folders" data-tip="Перейти к выбору папок и переносу файлов (шаг 3)">Далее: Папки →</button>
+        </div>
+      </div>
+
+      <!-- TAB: SERIES -->
+      <div id="tab-series" class="tab-pane active">
+        <div class="series-toolbar">
+          <div class="series-nav">
+            <button type="button" class="btn secondary sm" id="btn-series-prev" data-tip="Перейти к предыдущей серии (клавиша ←)">← Назад</button>
+            <div class="series-pos-wrap">
+              <strong id="series-pos">Серия 0 из 0</strong>
+              <span id="series-rem" class="muted small"></span>
+            </div>
+            <button type="button" class="btn primary sm" id="btn-series-next" data-tip="Сохранить текущий выбор в серии и перейти к следующей (Enter или →)">Принять и дальше →</button>
+            <button type="button" class="btn secondary sm" id="btn-series-next-unrev" data-tip="Перескочить сразу к следующей неразобранной серии">⏭ К неразобранной</button>
+            <button type="button" class="btn secondary sm" id="btn-series-only-unrev" data-tip="Показать только ещё не разобранные серии">Только неразобранные</button>
+          </div>
+          <div class="series-actions">
+            <button type="button" class="btn primary sm" id="btn-toggle-zoom" data-tip="Открыть окно сравнения 2 фото с синхронным зумом по глазам/лицам (Z)">🔍 Сравнить 2 фото (зум)</button>
+            <button type="button" class="btn secondary sm" id="btn-series-keep-all" data-tip="Оставить все кадры этой серии в архиве (A)">Оставить все</button>
+            <button type="button" class="btn danger sm" id="btn-series-trash-all" data-tip="Отправить все кадры этой серии в корзину (Del)">Удалить серию</button>
+            <button type="button" class="btn secondary sm" id="btn-series-accept-all" data-tip="Подтвердить автоматический выбор программы для всех ещё не просмотренных серий">✓ Принять все от программы</button>
+            <button type="button" class="btn primary sm" data-next-tab="bad" data-tip="Перейти к следующему разделу «Неудачные кадры»">Неудачные →</button>
+          </div>
+        </div>
+        <div class="progress-track thin" style="margin-bottom:10px;" data-tip="Прогресс разбора серий">
+          <div id="series-progress-bar" class="progress-bar green"></div>
+        </div>
+        <div id="series-stage" class="series-stage"></div>
+        <div class="series-strip" id="series-strip"></div>
+        <div class="hotkey-bar">
+          <span><kbd>Enter</kbd> / <kbd>→</kbd> Принять и дальше</span>
+          <span><kbd>←</kbd> Назад</span>
+          <span><kbd>1</kbd>–<kbd>9</kbd> Выбрать лучший</span>
+          <span><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>9</kbd> Вкл/выкл кадр</span>
+          <span><kbd>Z</kbd> Сравнить 2 фото (зум)</span>
+          <span><kbd>A</kbd> Оставить все</span>
+          <span><kbd>Del</kbd> Удалить всю серию</span>
+          <span><kbd>F</kbd> Полный экран</span>
+        </div>
+      </div>
+
+      <!-- TAB: BAD -->
+      <div id="tab-bad" class="tab-pane">
+        <div class="filter-bar">
+          <div class="filter-pills" id="bad-filters">
+            <button type="button" class="pill active" data-issue="" data-tip="Показать все неудачные кадры">Все</button>
+            <button type="button" class="pill" data-issue="blurry" data-tip="Только смазанные или нерезкие снимки">Смаз</button>
+            <button type="button" class="pill" data-issue="eyes_closed" data-tip="Только фото, где обнаружены закрытые глаза">Глаза закрыты</button>
+            <button type="button" class="pill" data-issue="dark_or_overexposed" data-tip="Слишком тёмные или пересвеченные кадры">Тёмные / пересвет</button>
+            <button type="button" class="pill" data-issue="screenshot" data-tip="Скриншоты экрана">Скриншоты</button>
+            <button type="button" class="pill" data-issue="short_video" data-tip="Случайные очень короткие видео (меньше 1.5 сек)">Короткие видео</button>
+          </div>
+          <div class="bulk-actions">
+            <span class="muted small">Клик — спасти/удалить · Shift+клик — диапазон</span>
+            <button type="button" class="btn secondary sm" id="btn-bad-keep-all" data-tip="Спасти все кадры на текущей странице фильтра (оставить в архиве)">Оставить все в фильтре</button>
+            <button type="button" class="btn danger sm" id="btn-bad-trash-all" data-tip="Отправить в корзину все кадры на текущей странице фильтра">Удалить все в фильтре</button>
+            <button type="button" class="btn primary sm" data-next-tab="no_date" data-tip="Перейти к следующему разделу «Без даты»">Без даты →</button>
+          </div>
+        </div>
+        <div class="pager top-pager" id="bad-pager-top"></div>
+        <div id="bad-grid" class="media-grid"></div>
+        <div class="pager" id="bad-pager"></div>
+      </div>
+
+      <!-- TAB: NO DATE -->
+      <div id="tab-no_date" class="tab-pane">
+        <div class="filter-bar">
+          <span class="muted">Укажите дату или подставьте дату ближайшего соседа из той же папки в один клик.</span>
+          <div class="bulk-actions">
+            <button type="button" class="btn secondary sm hidden" id="btn-nodate-apply-all-hints" data-tip="Подставить дату ближайших соседей сразу для всех файлов на странице, у которых есть подсказка">📅 Подставить всем (0)</button>
+            <button type="button" class="btn primary sm" data-next-tab="auto_trash" data-tip="Перейти к разделу «Автоудаление»">Автоудаление →</button>
+          </div>
+        </div>
+        <div class="pager top-pager" id="nodate-pager-top"></div>
+        <div id="nodate-list" class="list-stack"></div>
+        <div class="pager" id="nodate-pager"></div>
+      </div>
+
+      <!-- TAB: AUTO TRASH -->
+      <div id="tab-auto_trash" class="tab-pane">
+        <div class="filter-bar">
+          <span class="muted">Точные копии, файлы, уже лежащие в архиве, и битые файлы. При необходимости любой можно «Спасти».</span>
+          <button type="button" class="btn primary sm" data-next-tab="concat" data-tip="Перейти к разделу «Склейка видео»">Склейка видео →</button>
+        </div>
+        <div class="pager top-pager" id="autotrash-pager-top"></div>
+        <div id="autotrash-list" class="list-stack"></div>
+        <div class="pager" id="autotrash-pager"></div>
+      </div>
+
+      <!-- TAB: VIDEO CONCAT -->
+      <div id="tab-concat" class="tab-pane">
+        <div class="filter-bar">
+          <div>
+            <span class="muted" id="concat-summary">Предложено групп: 0 · Утверждено: 0</span>
+          </div>
+          <div class="bulk-actions">
+            <button type="button" class="btn primary sm" id="btn-concat-approve-all" data-tip="Утвердить склейку для всех предложенных групп (где включено ≥ 2 клипов)">✓ Утвердить все предложенные</button>
+          </div>
+        </div>
+        <div id="concat-groups-list" class="concat-groups-list"></div>
+
+        <div class="card" style="margin-top:16px;">
+          <div class="card-head">
+            <div>
+              <h3 style="margin:0;">Собрать группу вручную</h3>
+              <p class="muted small" style="margin:.2rem 0 0;">Отметьте 2 или более видео, которые нужно склеить в одно по времени первого клипа.</p>
+            </div>
+            <div class="bulk-actions">
+              <input type="text" id="concat-manual-title" placeholder="Название (необязательно)" style="width:200px;" data-tip="Необязательное название для итогового склеенного видео">
+              <button type="button" class="btn primary sm" id="btn-concat-create-manual" disabled data-tip="Объединить отмеченные видео в одну утверждённую группу склейки">🎬 Собрать выбранные (0)</button>
+            </div>
+          </div>
+          <div id="concat-unassigned-grid" class="media-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: FOLDERS & APPLY ==================== -->
+    <section id="view-folders" class="view">
+      <div class="card apply-banner">
+        <div>
+          <h2 style="margin:0 0 .3rem;">Итог перед переносом</h2>
+          <p class="muted" id="folders-summary" style="margin:0;">Загрузка...</p>
+          <p class="tz-summary-note hidden" id="folders-tz-note"></p>
+          <p class="warn-text hidden" id="undated-warning"></p>
+        </div>
+        <div class="actions-row" style="margin-top:0;">
+          <button type="button" class="btn secondary" id="btn-folders-back" data-tip="Вернуться к разбору дублей, брака и склейки видео">← К разбору</button>
+          <button type="button" class="btn secondary" id="btn-apply-suggested-names" data-tip="Подставить и сохранить предложенные программой названия для всех месяцев без выбранной папки">✨ Предложенные названия</button>
+          <button type="button" class="btn primary lg" id="btn-apply" data-tip="Перенести файлы в архив, склеить утверждённые видео и убрать лишнее в корзину (всё откатывается)">▶ Применить изменения</button>
+        </div>
+      </div>
+      <div id="apply-progress" class="card hidden">
+        <div class="task-head">
+          <strong id="apply-stage">Перемещение файлов...</strong>
+          <span id="apply-counter" class="muted"></span>
+        </div>
+        <div class="progress-track">
+          <div id="apply-bar" class="progress-bar"></div>
+        </div>
+        <div class="muted small truncate" id="apply-current" style="margin-top:.3rem;"></div>
+        <div id="apply-sub-wrap" class="gb-sub hidden">
+          <div class="progress-track thin">
+            <div id="apply-sub-bar" class="progress-bar sub"></div>
+          </div>
+          <div class="gb-sub-text small" id="apply-sub-detail"></div>
+        </div>
+      </div>
+      <div class="subbar folders-subbar">
+        <div class="subtabs">
+          <button type="button" class="subtab active" data-ftab="months" data-tip="Настройка целевых папок и названий событий по месяцам">📁 Папки по месяцам</button>
+          <button type="button" class="subtab" data-ftab="preview" data-tip="Просмотр всех файлов перед переносом и переименованием в виде крупных эскизов с регулировкой размера">🖼 Все файлы перед переносом <span class="tab-cnt" id="cnt-folders-preview">0</span></button>
+        </div>
+      </div>
+      <div id="ftab-months" class="tab-pane active">
+        <div id="months-grid" class="months-grid"></div>
+      </div>
+      <div id="ftab-preview" class="tab-pane">
+        <div class="preview-toolbar">
+          <div class="preview-filters">
+            <div class="filter-pills" id="preview-scope-pills">
+              <button type="button" class="pill active" data-pscope="keep" data-tip="Показать файлы, которые будут перенесены и переименованы в архив">В архив <span class="tab-cnt" id="pcnt-keep">0</span></button>
+              <button type="button" class="pill" data-pscope="all" data-tip="Показать все операции: и в архив, и в корзину">Все <span class="tab-cnt" id="pcnt-all">0</span></button>
+              <button type="button" class="pill" data-pscope="trash" data-tip="Показать файлы, которые отправятся в единую корзину">В корзину <span class="tab-cnt" id="pcnt-trash">0</span></button>
+            </div>
+            <div class="filter-pills" id="preview-media-pills">
+              <button type="button" class="pill active" data-pmedia="all" data-tip="Показать и фото, и видео">Все типы</button>
+              <button type="button" class="pill" data-pmedia="photo" data-tip="Показать только фотографии">Фото <span class="tab-cnt" id="pmcnt-photo">0</span></button>
+              <button type="button" class="pill" data-pmedia="video" data-tip="Показать только видео и склейки">🎬 Видео <span class="tab-cnt" id="pmcnt-video">0</span></button>
+            </div>
+            <button type="button" class="pill" id="btn-preview-tz-only" data-tip="Показать только файлы, снятые в другом часовом поясе (отличном от текущего)">🌍 Другой пояс <span class="tab-cnt" id="pmcnt-tz">0</span></button>
+            <select id="preview-month-sel" data-tip="Фильтр по месяцу">
+              <option value="">Все месяцы</option>
+            </select>
+            <input type="text" id="preview-search" placeholder="Поиск по имени файла..." data-tip="Поиск по исходному или новому имени и папке">
+          </div>
+          <div class="thumb-size-ctrl">
+            <span class="small muted">Размер эскизов:</span>
+            <div class="thumb-size-presets">
+              <button type="button" class="btn secondary sm size-btn" data-tsize="160" data-tip="Компактные эскизы (160 px)">S</button>
+              <button type="button" class="btn secondary sm size-btn" data-tsize="240" data-tip="Средние эскизы (240 px)">M</button>
+              <button type="button" class="btn secondary sm size-btn active" data-tsize="340" data-tip="Крупные эскизы (340 px)">L</button>
+              <button type="button" class="btn secondary sm size-btn" data-tsize="480" data-tip="Очень крупные эскизы (480 px, HD-превью)">XL</button>
+              <button type="button" class="btn secondary sm size-btn" data-tsize="620" data-tip="Максимальные эскизы (620 px, HD-превью)">2XL</button>
+            </div>
+            <input type="range" id="preview-size-slider" class="thumb-size-slider" min="140" max="680" step="20" value="340" data-tip="Плавная регулировка ширины эскизов (от 140 до 680 px)">
+            <span id="preview-size-val" class="small muted">340 px</span>
+          </div>
+        </div>
+        <div id="preview-bulk-bar" class="preview-bulk-bar">
+          <span id="preview-sel-count" class="small muted">Выбрано: 0</span>
+          <button type="button" class="btn secondary sm" id="btn-preview-select-page" data-tip="Отметить галочками все файлы на текущей странице (Shift+клик — диапазон)">☑ Выбрать все на странице</button>
+          <button type="button" class="btn secondary sm" id="btn-preview-clear-sel" disabled data-tip="Снять все отметки">Снять выбор</button>
+          <button type="button" class="btn danger sm" id="btn-preview-trash-sel" disabled data-tip="Перенести все отмеченные файлы в корзину (оставаясь на месте)">🗑 В корзину (0)</button>
+          <button type="button" class="btn success sm" id="btn-preview-keep-sel" disabled data-tip="Вернуть все отмеченные файлы в архив (оставаясь на месте)">↩ В архив (0)</button>
+        </div>
+        <div class="pager top-pager" id="preview-pager-top"></div>
+        <div id="preview-grid" class="preview-grid"></div>
+        <div class="pager" id="preview-pager"></div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 4: HISTORY & TRASH ==================== -->
+    <section id="view-history" class="view">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>История переносов и корзина</h2>
+            <p class="muted" style="margin:.2rem 0 0;">Любой запуск можно откатить, пока его папка корзины не очищена.</p>
+          </div>
+          <div class="bulk-actions">
+            <button type="button" class="btn secondary sm" id="btn-history-start" data-tip="Вернуться на экран «Старт»">← К старту</button>
+            <button type="button" class="btn secondary sm" id="btn-refresh-runs" data-tip="Перечитать список запусков и пересчитать размер корзины на диске">↻ Обновить</button>
+          </div>
+        </div>
+        <div id="runs-table-wrap"></div>
+      </div>
+      <div id="undo-progress" class="card hidden">
+        <div class="task-head">
+          <strong id="undo-stage">Откат файлов...</strong>
+          <span id="undo-counter" class="muted"></span>
+        </div>
+        <div class="progress-track">
+          <div id="undo-bar" class="progress-bar"></div>
+        </div>
+        <div id="undo-sub-wrap" class="gb-sub hidden">
+          <div class="progress-track thin">
+            <div id="undo-sub-bar" class="progress-bar sub"></div>
+          </div>
+          <div class="gb-sub-text small" id="undo-sub-detail"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Fullscreen Lightbox -->
+  <div id="lightbox" class="lightbox hidden">
+    <button type="button" class="lb-close" id="lb-close" data-tip="Закрыть просмотр (Esc)">×</button>
+    <button type="button" class="lb-nav lb-prev hidden" id="lb-prev" data-tip="Предыдущий файл (←)">‹</button>
+    <button type="button" class="lb-nav lb-next hidden" id="lb-next" data-tip="Следующий файл (→)">›</button>
+    <div id="lb-content" class="lb-content"></div>
+    <div class="lb-footer">
+      <div id="lb-caption" class="lb-caption"></div>
+      <div id="lb-actions" class="lb-actions hidden">
+        <button type="button" class="btn sm" id="lb-toggle-action" data-tip="Переключить статус файла: оставить / в корзину (Space или Del)">В корзину</button>
+        <span class="lb-hotkeys muted small"><kbd>←</kbd>/<kbd>→</kbd> листать · <kbd>Space</kbd> оставить/удалить · <kbd>Esc</kbd> закрыть</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Split 2-Photo Synchronized Zoom Compare Modal -->
+  <div id="compare-modal" class="compare-modal hidden">
+    <div class="cmp-topbar">
+      <div class="cmp-title-group">
+        <button type="button" class="btn secondary sm" id="cmp-prev-series" data-tip="Предыдущая серия (Shift+←)">←</button>
+        <div>
+          <div class="cmp-title" id="cmp-title">Сравнение 2 фото</div>
+          <div class="cmp-rem small muted" id="cmp-rem"></div>
+        </div>
+        <button type="button" class="btn secondary sm" id="cmp-next-series-nav" data-tip="Следующая серия без сохранения (Shift+→)">→</button>
+      </div>
+      <div class="cmp-controls">
+        <div class="cmp-zoom-btns">
+          <button type="button" class="btn secondary sm" data-czoom="1" data-tip="Уместить фото целиком (100%, клавиша 0)">1×</button>
+          <button type="button" class="btn secondary sm" data-czoom="2" data-tip="Увеличить в 2 раза">2×</button>
+          <button type="button" class="btn secondary sm" data-czoom="3" data-tip="Увеличить в 3 раза (удобно для глаз)">3×</button>
+          <button type="button" class="btn secondary sm" data-czoom="4" data-tip="Увеличить в 4 раза">4×</button>
+          <button type="button" class="btn secondary sm" data-czoom="6" data-tip="Максимальный зум 6× для проверки резкости">6×</button>
+          <span class="cmp-zoom-label" id="cmp-zoom-label" data-tip="Текущий масштаб обоих фото">300%</span>
+        </div>
+        <button type="button" class="btn secondary sm active-mode" id="cmp-mode-btn" data-tip="Переключить: центрировать каждое фото на глазах/лице ИЛИ показать одинаковые координаты кадра">🎯 Фокус на лицах/глазах</button>
+        <button type="button" class="btn secondary sm" id="cmp-close" data-tip="Закрыть окно сравнения (Z или Esc)">✕ Закрыть (Z / Esc)</button>
+      </div>
+    </div>
+
+    <div class="progress-track thin" data-tip="Сколько серий уже разобрано">
+      <div id="cmp-series-progress" class="progress-bar green"></div>
+    </div>
+
+    <div class="cmp-split">
+      <div class="cmp-pane" id="cmp-pane-a">
+        <div class="cmp-pane-head" id="cmp-head-a"></div>
+        <div class="cmp-viewport" id="cmp-vp-a" data-side="a">
+          <img id="cmp-img-a" alt="" draggable="false">
+        </div>
+        <div class="cmp-pane-foot">
+          <button type="button" class="btn success sm" id="cmp-pick-a" data-tip="Оставить только левое фото, остальные в серии отправить в корзину (1 или L)">👑 Оставить левое (1)</button>
+          <button type="button" class="btn secondary sm" id="cmp-toggle-a" data-tip="Переключить статус (оставить / в корзину) только для левого фото">Вкл/выкл</button>
+        </div>
+      </div>
+
+      <div class="cmp-pane" id="cmp-pane-b">
+        <div class="cmp-pane-head" id="cmp-head-b"></div>
+        <div class="cmp-viewport" id="cmp-vp-b" data-side="b">
+          <img id="cmp-img-b" alt="" draggable="false">
+        </div>
+        <div class="cmp-pane-foot">
+          <button type="button" class="btn success sm" id="cmp-pick-b" data-tip="Оставить только правое фото, остальные в серии отправить в корзину (2 или R)">👑 Оставить правое (2)</button>
+          <button type="button" class="btn danger sm" id="cmp-trash-b-next" data-tip="Отправить правое фото в корзину и сразу показать следующий кадр серии (X)">🗑 Удалить правое и след. (X)</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="cmp-bottombar">
+      <div class="cmp-filmstrip" id="cmp-filmstrip"></div>
+      <div class="cmp-mid-actions">
+        <button type="button" class="btn secondary sm" id="cmp-keep-both" data-tip="Оставить оба сравниваемых фото A и B в архиве (B)">Оставить оба (B)</button>
+        <button type="button" class="btn success sm" id="cmp-keep-series" data-tip="Оставить ВСЕ кадры текущей серии в архиве и перейти к следующей серии (A)">✓ Оставить всю серию (A)</button>
+        <button type="button" class="btn danger sm" id="cmp-trash-series" data-tip="Отправить ВСЕ кадры текущей серии в корзину и перейти к следующей серии (Del)">🗑 Удалить всю серию (Del)</button>
+        <button type="button" class="btn primary sm" id="cmp-next-series" data-tip="Подтвердить текущий выбор в серии и перейти к следующей серии (Enter)">Принять серию → (Enter)</button>
+      </div>
+    </div>
+    <div class="cmp-hint">Перетащите любое фото — оба сдвинутся синхронно · Колесо мыши — зум · Двойной клик — сброс на глаза · В ленте: клик → правое (B), Shift+клик → левое (A)</div>
+  </div>
+
+  <!-- Confirm Modal -->
+  <div id="confirm-modal" class="modal hidden">
+    <div class="modal-box">
+      <h3 id="modal-title">Подтверждение</h3>
+      <p id="modal-text" class="muted"></p>
+      <div class="actions-row" style="justify-content:flex-end;">
+        <button type="button" class="btn secondary" id="modal-cancel" data-tip="Отменить действие">Отмена</button>
+        <button type="button" class="btn danger" id="modal-ok" data-tip="Подтвердить выполнение">Подтвердить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- User Guide Modal -->
+  <div id="guide-modal" class="modal hidden">
+    <div class="modal-box guide-modal-box">
+      <div class="card-head" style="margin-bottom:10px;">
+        <div>
+          <h3>📖 Как пользоваться Media Organizer v2</h3>
+          <p class="muted small" style="margin:3px 0 0;">Безопасный разбор семейных фото и видео за 4 понятных шага. Оригиналы не удаляются безвозвратно.</p>
+        </div>
+        <button type="button" class="btn secondary sm" id="guide-close" data-tip="Закрыть инструкцию (Esc)">✕</button>
+      </div>
+
+      <div class="guide-diagram" aria-label="Схема работы программы">
+        <svg viewBox="0 0 760 112" width="100%" role="img">
+          <defs>
+            <marker id="g-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor" opacity="0.55"></path>
+            </marker>
+          </defs>
+          <g fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.5">
+            <line x1="142" y1="54" x2="176" y2="54" marker-end="url(#g-arrow)"></line>
+            <line x1="316" y1="54" x2="350" y2="54" marker-end="url(#g-arrow)"></line>
+            <line x1="490" y1="54" x2="524" y2="54" marker-end="url(#g-arrow)"></line>
+          </g>
+          <rect x="6" y="16" width="136" height="76" rx="12" class="gd-box gd-blue"></rect>
+          <text x="74" y="45" text-anchor="middle" class="gd-title">1. Входящие</text>
+          <text x="74" y="65" text-anchor="middle" class="gd-sub">Скан только читает</text>
+          <text x="74" y="80" text-anchor="middle" class="gd-sub">файлы на диске</text>
+
+          <rect x="180" y="16" width="136" height="76" rx="12" class="gd-box gd-amber"></rect>
+          <text x="248" y="45" text-anchor="middle" class="gd-title">2. Разбор</text>
+          <text x="248" y="65" text-anchor="middle" class="gd-sub">Серии · брак · даты</text>
+          <text x="248" y="80" text-anchor="middle" class="gd-sub">склейка видео</text>
+
+          <rect x="354" y="16" width="136" height="76" rx="12" class="gd-box gd-accent"></rect>
+          <text x="422" y="45" text-anchor="middle" class="gd-title">3. Папки и план</text>
+          <text x="422" y="65" text-anchor="middle" class="gd-sub">Возраст детей /</text>
+          <text x="422" y="80" text-anchor="middle" class="gd-sub">эскизы до переноса</text>
+
+          <rect x="528" y="10" width="226" height="40" rx="10" class="gd-box gd-green"></rect>
+          <text x="641" y="34" text-anchor="middle" class="gd-title">4а. Архив (5-летка/Год/YYYY-MM)</text>
+
+          <rect x="528" y="60" width="226" height="40" rx="10" class="gd-box gd-red"></rect>
+          <text x="641" y="84" text-anchor="middle" class="gd-title">4б. Корзина (можно откатить)</text>
+        </svg>
+      </div>
+
+      <div class="guide-steps">
+        <div class="guide-step">
+          <div class="guide-step-num">1</div>
+          <div>
+            <strong>Укажите 3 папки и нажмите «Сканировать»</strong>
+            <p class="muted small">Во время сканирования программа <em>ничего не двигает и не удаляет</em>: она ищет дубли с архивом, оценивает резкость/лица/глаза, группирует серии и похожие видео за 1 час. Часовой пояс нужен только для редких файлов без метки пояса.</p>
+          </div>
+        </div>
+        <div class="guide-step">
+          <div class="guide-step-num">2</div>
+          <div>
+            <strong>Разберите вкладки на шаге «Разбор»</strong>
+            <p class="muted small">В <em>«Сериях»</em> нажмите <kbd>Z</kbd>, чтобы приблизить 2 фото синхронно по глазам. В <em>«Неудачных»</em> и <em>«Автоудалении»</em> можно вернуть любой нужный кадр. В <em>«Склейке видео»</em> объединяйте клипы одной темы, меняйте порядок кнопками <kbd>◀</kbd>/<kbd>▶</kbd> и задавайте название.</p>
+          </div>
+        </div>
+        <div class="guide-step">
+          <div class="guide-step-num">3</div>
+          <div>
+            <strong>Проверьте названия папок и эскизы</strong>
+            <p class="muted small">В <em>«Папках по месяцам»</em> выберите существующую папку или подставьте предложенное название — в том числе возраст детей по дате съёмки (<em>Жене</em> / <em>Еве</em>). Во вкладке <em>«Все файлы перед переносом»</em> можно отметить несколько файлов галочками и одним кликом отправить их в корзину.</p>
+          </div>
+        </div>
+        <div class="guide-step">
+          <div class="guide-step-num">4</div>
+          <div>
+            <strong>Примените изменения и проверьте «Историю»</strong>
+            <p class="muted small">Лишние кадры и исходники склеенных видео уходят только в <code>_Корзина/&lt;run_id&gt;/</code>. Пока корзина не очищена, любой запуск можно полностью откатить кнопкой <em>«↩ Откатить»</em>. В таблице видно, сколько фото и видео куда перенесено.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="guide-hotkeys">
+        <div class="small muted" style="margin-bottom:6px;"><strong>Полезные клавиши при разборе:</strong></div>
+        <div class="guide-hk-grid">
+          <span><kbd>Z</kbd> зум-сравнение 2 фото</span>
+          <span><kbd>1</kbd>–<kbd>9</kbd> выбрать лучший кадр</span>
+          <span><kbd>A</kbd> оставить всю серию</span>
+          <span><kbd>Del</kbd> удалить всю серию</span>
+          <span><kbd>Space</kbd> оставить / в корзину</span>
+          <span><kbd>←</kbd> / <kbd>→</kbd> листать серии/фото</span>
+          <span><kbd>F</kbd> открыть фото крупно</span>
+          <span><kbd>Esc</kbd> закрыть окно</span>
+        </div>
+      </div>
+
+      <div class="actions-row" style="justify-content:flex-end; margin-top:14px;">
+        <button type="button" class="btn primary" id="guide-ok">Понятно</button>
+      </div>
+    </div>
+  </div>
+
+  <button type="button" id="btn-scroll-top" class="scroll-top hidden" data-tip="Прокрутить страницу наверх">↑ Наверх</button>
+  <div id="app-tooltip" class="app-tooltip hidden"></div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

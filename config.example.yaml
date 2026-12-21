@@ -1,0 +1,10 @@
+# Минимальная конфигурация Media Organizer v2
+sources:
+  - Y:\ftp
+archive_root: Y:\Основные альбомы
+trash_root: Y:\_Корзина
+timezone: Asia/Irkutsk
+# Режим автоотбора: cautious (осторожный) | balanced (сбалансированный) | aggressive (агрессивный)
+auto_cull_mode: balanced
+# Пропускать файлы, изменённые менее N секунд назад (защита от недокачанных загрузок)
+skip_recent_seconds: 300

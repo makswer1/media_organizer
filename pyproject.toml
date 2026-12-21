@@ -1,0 +1,80 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "media-organizer-v2"
+version = "2.0.0"
+description = "Fast family photo/video triage, dedup, and archive organizer"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.5",
+    "pyyaml>=6.0",
+    "typer>=0.12",
+    "tzdata>=2024.1",
+    "pillow>=10",
+    "pillow-heif>=0.15",
+    "imagehash>=4.3",
+    "numpy>=1.24",
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+]
+
+[project.optional-dependencies]
+faces = ["mediapipe>=0.10"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.5",
+    "mypy>=1.10",
+    "types-pyyaml",
+]
+
+[project.scripts]
+media-organizer-v2 = "media_organizer_v2.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/media_organizer_v2"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "SIM", "RUF", "PTH", "ARG"]
+ignore = ["E501", "RUF001", "RUF002", "RUF003", "UP017"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ARG001", "ARG002", "ARG005"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src/media_organizer_v2"]
+mypy_path = "src"
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = [
+    "pillow_heif.*",
+    "imagehash.*",
+    "mediapipe",
+    "mediapipe.*",
+    "absl",
+    "absl.*",
+    "fastapi",
+    "fastapi.*",
+    "starlette",
+    "starlette.*",
+    "uvicorn",
+    "uvicorn.*",
+]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["media_organizer_v2.web.*"]
+disallow_untyped_decorators = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config --basetemp=.pytest-tmp"

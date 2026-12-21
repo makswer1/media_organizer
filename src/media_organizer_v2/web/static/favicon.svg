@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4c7de8"/>
+      <stop offset="100%" stop-color="#2c4ca6"/>
+    </linearGradient>
+    <linearGradient id="photo" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#eef4ff"/>
+      <stop offset="100%" stop-color="#cfe0ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)"/>
+  <!-- Back stacked photo card -->
+  <rect x="17" y="10" width="33" height="28" rx="5" fill="#9fbdf8" opacity="0.55" transform="rotate(8 33.5 24)"/>
+  <!-- Front photo card -->
+  <rect x="11" y="15" width="36" height="30" rx="6" fill="url(#photo)" stroke="#ffffff" stroke-width="1.5"/>
+  <!-- Stylized mountains -->
+  <path d="M15 41 L25 28 L32 36 L37 30 L43 41 Z" fill="#4f7ce0"/>
+  <path d="M25 28 L28.5 32 L25.5 33 L23 30.5 Z" fill="#ffffff" opacity="0.8"/>
+  <!-- Warm sun dot -->
+  <circle cx="38" cy="23" r="4" fill="#f7c86a"/>
+  <!-- Emerald checkmark badge -->
+  <circle cx="47" cy="46" r="11" fill="#3ea87c" stroke="#2c4ca6" stroke-width="2"/>
+  <path d="M42.2 46.2 L45.6 49.6 L52 42.8" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
