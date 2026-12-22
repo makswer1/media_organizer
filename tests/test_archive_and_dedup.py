@@ -178,3 +178,57 @@ def test_paired_with_bonus_protects_raw_pair_in_exact_dup(env_cfg: AppConfig) ->
         assert by_name["20250419_120001_copy.jpg"]["default_action"] == "trash"
     finally:
         db.close()
+
+
+def test_short_burst_groups_shifted_same_scene_and_rejects_different_color(
+    env_cfg: AppConfig,
+) -> None:
+    import imagehash
+    from PIL import Image, ImageDraw
+
+    src = env_cfg.sources[0]
+
+    # Create two same-palette frames with noticeably shifted layout (pHash dist 16..30)
+    def _save_scene(path: Path, *, palette: tuple[tuple[int, int, int], tuple[int, int, int]], flip: bool) -> None:
+        img = Image.new("RGB", (400, 300), palette[0])
+        d = ImageDraw.Draw(img)
+        if not flip:
+            d.rectangle([20, 20, 190, 280], fill=palette[1])
+            d.ellipse([230, 40, 360, 170], fill=(240, 240, 240))
+            d.rectangle([240, 200, 380, 270], fill=palette[1])
+        else:
+            d.rectangle([210, 20, 380, 280], fill=palette[1])
+            d.ellipse([40, 120, 170, 250], fill=(240, 240, 240))
+            d.rectangle([20, 20, 160, 90], fill=palette[1])
+        img.save(path, format="JPEG", quality=92)
+
+    p1 = src / "20250502_141515.jpg"
+    p2 = src / "20250502_141518.jpg"
+    p_diff = src / "20250502_141520.jpg"
+    _save_scene(p1, palette=((80, 110, 130), (200, 160, 130)), flip=False)
+    _save_scene(p2, palette=((80, 110, 130), (200, 160, 130)), flip=True)
+    # Different palette AND different layout so it only passes through short_burst color check (and fails it!)
+    img_d = Image.new("RGB", (400, 300), (20, 180, 40))
+    dd = ImageDraw.Draw(img_d)
+    for x in range(0, 400, 50):
+        dd.polygon([(x, 0), (x + 25, 150), (x + 50, 300), (x, 300)], fill=(250, 50, 200))
+    dd.ellipse([120, 60, 280, 220], fill=(20, 20, 240))
+    img_d.save(p_diff, format="JPEG", quality=92)
+
+    with Image.open(p1) as i1, Image.open(p2) as i2, Image.open(p_diff) as idf:
+        dist_same = imagehash.phash(i1) - imagehash.phash(i2)
+        dist_diff1 = imagehash.phash(i1) - imagehash.phash(idf)
+        dist_diff2 = imagehash.phash(i2) - imagehash.phash(idf)
+    assert 15 < dist_same <= 30, f"expected shifted burst distance in (15, 30], got {dist_same}"
+    assert dist_diff1 > 15 and dist_diff2 > 15, (dist_diff1, dist_diff2)
+
+    db = StateDB(env_cfg.db_path())
+    try:
+        res = run_scan_pipeline(env_cfg, db, enable_faces=False)
+        sid = res["session_id"]
+        groups, _ = db.list_series_groups(sid)
+        assert len(groups) == 1
+        names = {Path(f["path"]).name for f in groups[0]["files"]}
+        assert names == {"20250502_141515.jpg", "20250502_141518.jpg"}
+    finally:
+        db.close()

@@ -343,9 +343,15 @@
           <div class="card-head">
             <div>
               <h3 style="margin:0;">Собрать группу вручную</h3>
-              <p class="muted small" style="margin:.2rem 0 0;">Отметьте 2 или более видео, которые нужно склеить в одно по времени первого клипа.</p>
+              <p class="muted small" style="margin:.2rem 0 0;">Клик по кадру — просмотр видео. Галочка или клик по подписи — выбор для новой или существующей группы (статус сбросится в «в архив»).</p>
             </div>
             <div class="bulk-actions">
+              <label class="m-suffix-toggle" data-tip="Показать также короткие и помеченные в корзину видео, чтобы можно было добавить их в склейку">
+                <input type="checkbox" id="cb-concat-show-all">
+                <span>Показать все видео (в т.ч. в корзине)</span>
+              </label>
+              <select id="concat-target-group" class="hidden" data-tip="Выберите существующую группу, чтобы добавить отмеченные видео прямо в неё"></select>
+              <button type="button" class="btn secondary sm hidden" id="btn-concat-add-to-group" disabled data-tip="Добавить отмеченные видео в выбранную группу (статус сбросится в «в архив»)">+ В группу (0)</button>
               <input type="text" id="concat-manual-title" placeholder="Название (необязательно)" style="width:200px;" data-tip="Необязательное название для итогового склеенного видео">
               <button type="button" class="btn primary sm" id="btn-concat-create-manual" disabled data-tip="Объединить отмеченные видео в одну утверждённую группу склейки">🎬 Собрать выбранные (0)</button>
             </div>
@@ -480,6 +486,7 @@
     <button type="button" class="lb-nav lb-next hidden" id="lb-next" data-tip="Следующий файл (→)">›</button>
     <div id="lb-content" class="lb-content"></div>
     <div class="lb-footer">
+      <div id="lb-badges" class="lb-badges hidden"></div>
       <div id="lb-caption" class="lb-caption"></div>
       <div id="lb-actions" class="lb-actions hidden">
         <button type="button" class="btn sm" id="lb-toggle-action" data-tip="Переключить статус файла: оставить / в корзину (Space или Del)">В корзину</button>

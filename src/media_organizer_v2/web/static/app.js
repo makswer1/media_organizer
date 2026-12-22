@@ -112,6 +112,7 @@
     unassignedVideos: [],
     manualVideoPick: new Set(),
     concatPickRestored: false,
+    concatShowAll: false,
     // Split 2-Photo Compare
     cmpOpen: false,
     cmpIdxA: 0,
@@ -1510,7 +1511,8 @@
 
   async function loadConcat(clearPick = false) {
     if (!state.session) return;
-    const data = await api(`/api/session/${state.session.session_id}/concat`);
+    const qs = state.concatShowAll ? '?include_all=true' : '';
+    const data = await api(`/api/session/${state.session.session_id}/concat${qs}`);
     state.concatGroups = data.groups || [];
     state.unassignedVideos = data.unassigned_videos || [];
     const validIds = new Set(state.unassignedVideos.map((v) => Number(v.item_id)));
@@ -1741,10 +1743,12 @@
           addBtn.addEventListener('click', async () => {
             const sel = card.querySelector('[data-add-select]');
             if (!sel.value) return;
+            const addId = Number(sel.value);
+            state.manualVideoPick.delete(addId);
             await api(`/api/session/${state.session.session_id}/concat/groups/${encodeURIComponent(gid)}`, {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ add_item_ids: [Number(sel.value)] }),
+              body: JSON.stringify({ add_item_ids: [addId] }),
             });
             await loadConcat();
           });
@@ -1752,25 +1756,51 @@
       });
     }
 
+    const targetSel = $('concat-target-group');
+    const addToGroupBtn = $('btn-concat-add-to-group');
+    if (targetSel && addToGroupBtn) {
+      if (groups.length) {
+        const prevVal = targetSel.value;
+        targetSel.innerHTML = groups.map((g, gi) => {
+          const lbl = g.title ? g.title : `Группа #${gi + 1} (${fmtDtShort(g.start_iso)})`;
+          return `<option value="${esc(g.group_id)}">→ ${esc(lbl)}</option>`;
+        }).join('');
+        if (prevVal && groups.some((g) => g.group_id === prevVal)) targetSel.value = prevVal;
+        targetSel.classList.remove('hidden');
+        addToGroupBtn.classList.remove('hidden');
+      } else {
+        targetSel.classList.add('hidden');
+        addToGroupBtn.classList.add('hidden');
+      }
+    }
+
     const uGrid = $('concat-unassigned-grid');
     if (!unassigned.length) {
       uGrid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;">Свободных видео нет.</div>';
     } else {
+      const uList = unassigned.map((x) => ({
+        ...x,
+        is_video: true,
+        _unassignedVideo: true,
+        reason: `${fmtDtShort(x.date_iso)} · ${fmtDur(x.duration_sec)}${x.effective_action === 'trash' ? ' · было в корзине' : ''}`,
+      }));
       uGrid.innerHTML = unassigned
         .map((v) => {
           const picked = state.manualVideoPick.has(v.item_id);
+          const isTrashed = v.effective_action === 'trash';
           return `
-            <div class="grid-tile v-pick-tile is-video ${picked ? 'picked' : ''}" data-vid="${v.item_id}">
+            <div class="grid-tile v-pick-tile is-video ${picked ? 'picked' : ''} ${isTrashed ? 'is-trashed' : ''}" data-vid="${v.item_id}">
               <input type="checkbox" class="v-pick-cb" ${picked ? 'checked' : ''} data-vcb="${v.item_id}">
-              <div class="tile-img-wrap">
+              <div class="tile-img-wrap" data-tip="Нажмите, чтобы посмотреть видео">
                 <img class="tile-img" loading="lazy" src="${thumbUrl(v.path, true)}" alt="">
                 ${videoOverlayHtml(true, v.duration_sec)}
+                ${isTrashed ? '<span class="v-trash-pill">🗑 в корзине</span>' : ''}
               </div>
               <div class="tile-body">
                 <div class="tile-name" title="${esc(v.path)}">${tzBadgeHtml(v)}${esc(baseName(v.path))}</div>
                 <div class="tile-reason">${fmtDtShort(v.date_iso)} · ${fmtDur(v.duration_sec)} ${v.orientation === 'portrait' ? '📱' : v.orientation === 'landscape' ? '🖥' : ''}</div>
                 <div class="v-pick-foot">
-                  <button type="button" class="btn danger sm" data-trash-unassigned="${v.item_id}" data-tip="Отправить это видео в корзину (можно восстановить в «Истории»)">🗑 В корзину</button>
+                  ${isTrashed ? '' : `<button type="button" class="btn danger sm" data-trash-unassigned="${v.item_id}" data-tip="Отправить это видео в корзину (можно восстановить в «Истории»)">🗑 В корзину</button>`}
                 </div>
               </div>
             </div>
@@ -1795,18 +1825,16 @@
           tile.classList.toggle('picked', cb.checked);
           updateManualConcatBtn();
         });
-        tile.addEventListener('click', toggle);
-        tile.addEventListener('dblclick', (ev) => {
-          ev.stopPropagation();
-          const uList = unassigned.map((x) => ({
-            ...x,
-            is_video: true,
-            _unassignedVideo: true,
-            reason: `${fmtDtShort(x.date_iso)} · ${fmtDur(x.duration_sec)}`,
-          }));
-          const uIdx = uList.findIndex((x) => x.item_id === vid);
-          if (uIdx >= 0) openLightbox(uList[uIdx], uList, uIdx);
-        });
+        const imgWrap = tile.querySelector('.tile-img-wrap');
+        if (imgWrap) {
+          imgWrap.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            const uIdx = uList.findIndex((x) => x.item_id === vid);
+            if (uIdx >= 0) openLightbox(uList[uIdx], uList, uIdx);
+          });
+        }
+        const body = tile.querySelector('.tile-body');
+        if (body) body.addEventListener('click', toggle);
         const trashBtn = tile.querySelector('[data-trash-unassigned]');
         if (trashBtn) {
           trashBtn.addEventListener('click', async (ev) => {
@@ -1827,6 +1855,12 @@
     const btn = $('btn-concat-create-manual');
     btn.disabled = n < 2;
     btn.textContent = `🎬 Собрать выбранные (${n})`;
+    const addBtn = $('btn-concat-add-to-group');
+    const targetSel = $('concat-target-group');
+    if (addBtn && targetSel) {
+      addBtn.disabled = n < 1 || !targetSel.value;
+      addBtn.textContent = `+ В группу (${n})`;
+    }
   }
 
   // ==================== FOLDERS & APPLY ====================
@@ -2082,8 +2116,22 @@
 
     grid.querySelectorAll('[data-plb]').forEach((el) => {
       el.addEventListener('click', () => {
-        const it = state.previewItems[Number(el.dataset.plb)];
-        if (it) openLightbox({ path: it.src, is_video: it.is_video, reason: `${it.dst_rel}` });
+        const idx = Number(el.dataset.plb);
+        if (!state.previewItems[idx]) return;
+        const lbList = state.previewItems.map((x, i) => ({
+          ...x,
+          path: x.src,
+          effective_action: x.op_type === 'trash' ? 'trash' : 'keep',
+          _previewIdx: i,
+          _fromPreview: true,
+          reason: x.dst_rel,
+        }));
+        openLightbox(lbList[idx], lbList, idx, async (i, nextAct) => {
+          const item = lbList[i];
+          item.op_type = nextAct === 'trash' ? 'trash' : 'move';
+          item.effective_action = nextAct;
+          await applyPreviewDecisionsInPlace([item._previewIdx], nextAct);
+        });
       });
     });
 
@@ -2646,7 +2694,36 @@
       c.innerHTML = `<img src="${viewImageUrl(file.path)}" alt="">`;
     }
     const posStr = (state.lbList && state.lbList.length > 1) ? `[${state.lbIdx + 1}/${state.lbList.length}] ` : '';
-    $('lb-caption').textContent = `${posStr}${baseName(file.path)} · ${fmtBytes(file.size)} · ${file.reason || ''}`;
+    if (file._fromPreview) {
+      const fLbl = file.dst_folder ? `${file.dst_folder}\\` : '';
+      $('lb-caption').textContent = `${posStr}${file.dst_name} · ${fLbl} · ${fmtBytes(file.size)} · ← ${file.src_name}`;
+    } else {
+      $('lb-caption').textContent = `${posStr}${baseName(file.path)} · ${fmtBytes(file.size)} · ${file.reason || ''}`;
+    }
+
+    const badgesEl = $('lb-badges');
+    if (badgesEl) {
+      const pills = [];
+      if (file._fromPreview) {
+        if (file.op_type === 'trash') pills.push('<span class="lb-pill trash">🗑 В корзину</span>');
+        else if (file.op_type === 'concat') pills.push(`<span class="lb-pill concat">🎬 Склейка (${file.clip_count || 0})</span>`);
+        else if (file.is_companion) pills.push('<span class="lb-pill keep">Пара · архив</span>');
+        else pills.push('<span class="lb-pill keep">В архив</span>');
+      }
+      if (file.is_video) {
+        const durTxt = file.duration_sec != null ? ` · ${fmtDur(file.duration_sec)}` : '';
+        pills.push(`<span class="lb-pill video">🎬 ВИДЕО${durTxt}</span>`);
+      }
+      if (file.tz_differs && file.tz_diff_label) {
+        const hm = file.tz_local_hm && file.tz_home_hm ? ` (${file.tz_local_hm} · дома ${file.tz_home_hm})` : '';
+        pills.push(`<span class="lb-pill tz">🌍 ${esc(file.tz_diff_label)}${esc(hm)}</span>`);
+      }
+      if (file.from_series) {
+        pills.push(`<span class="lb-pill series">◈ Из серии${file.series_reviewed ? ' · проверено' : ' · авто'}</span>`);
+      }
+      badgesEl.innerHTML = pills.join('');
+      badgesEl.classList.toggle('hidden', pills.length === 0);
+    }
 
     const prevBtn = $('lb-prev');
     const nextBtn = $('lb-next');
@@ -2663,7 +2740,8 @@
     const ccWrap = $('lb-concat-actions');
     const isConcat = Boolean(file._concatGid);
     const isUnassigned = Boolean(file._unassignedVideo);
-    const canToggle = !isConcat && !isUnassigned && file.item_id != null && state.lbOnChange != null;
+    const previewLocked = Boolean(file._fromPreview && (file.op_type === 'concat' || file.is_companion));
+    const canToggle = !isConcat && !isUnassigned && !previewLocked && file.item_id != null && state.lbOnChange != null;
     actWrap.classList.toggle('hidden', !canToggle);
     if (canToggle) {
       const isKeep = file.effective_action === 'keep';
@@ -2743,9 +2821,16 @@
   async function toggleLightboxItemAction() {
     const file = state.lbList && state.lbIdx >= 0 ? state.lbList[state.lbIdx] : state.lbCurrentFile;
     if (!file || file.item_id == null || !state.lbOnChange) return;
+    if (file._fromPreview && (file.op_type === 'concat' || file.is_companion)) return;
     const next = file.effective_action === 'keep' ? 'trash' : 'keep';
     file.user_action = next;
     file.effective_action = next;
+    if (file._fromPreview) {
+      file.op_type = next === 'trash' ? 'trash' : 'move';
+      _renderLightboxCurrent();
+      await state.lbOnChange(state.lbIdx, next);
+      return;
+    }
     state.lbOnChange(state.lbIdx, next);
     _renderLightboxCurrent();
     await saveDecisions([{ item_id: file.item_id, action: next }]);
@@ -3230,6 +3315,32 @@
       toast(`Утверждено групп: ${res.updated}`);
       await loadConcat();
     });
+    if ($('cb-concat-show-all')) {
+      $('cb-concat-show-all').addEventListener('change', async () => {
+        state.concatShowAll = $('cb-concat-show-all').checked;
+        await loadConcat(false);
+      });
+    }
+    if ($('concat-target-group')) {
+      $('concat-target-group').addEventListener('change', updateManualConcatBtn);
+    }
+    if ($('btn-concat-add-to-group')) {
+      $('btn-concat-add-to-group').addEventListener('click', async () => {
+        const targetGid = $('concat-target-group').value;
+        if (!state.session || !targetGid || state.manualVideoPick.size < 1) return;
+        const ids = Array.from(state.manualVideoPick);
+        await api(
+          `/api/session/${state.session.session_id}/concat/groups/${encodeURIComponent(targetGid)}`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ add_item_ids: ids }),
+          },
+        );
+        toast(`Добавлено в группу: ${ids.length} (статус сброшен в «в архив»)`);
+        await loadConcat(true);
+      });
+    }
     $('btn-concat-create-manual').addEventListener('click', async () => {
       if (!state.session || state.manualVideoPick.size < 2) return;
       const title = $('concat-manual-title').value.trim();

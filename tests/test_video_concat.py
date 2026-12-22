@@ -341,6 +341,13 @@ def test_concat_web_api_crud(env_cfg: AppConfig, tmp_path: Path) -> None:
         _, cdata3 = _req(base, "GET", f"/api/session/{sid}/concat")
         assert len(cdata3["groups"]) == 0
         assert len(cdata3["unassigned_videos"]) == 0
+
+        # include_all=true returns trashed videos too; adding them resets status to keep!
+        _, cdata_all = _req(base, "GET", f"/api/session/{sid}/concat?include_all=true")
+        assert {v["item_id"] for v in cdata_all["unassigned_videos"]} == set(ids)
+        code, restored_g = _req(base, "POST", f"/api/session/{sid}/concat/groups", {"item_ids": ids, "title": "Из корзины"})
+        assert code == 200 and restored_g["group"]["included_count"] == 2
+        assert all(c["effective_action"] == "keep" for c in restored_g["group"]["clips"])
     finally:
         server.should_exit = True
         th.join(timeout=5)

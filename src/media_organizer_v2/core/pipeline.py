@@ -34,7 +34,7 @@ from .dates import (
 )
 from .db import StateDB
 from .paths import long_path
-from .quality import FaceAnalyzer, analyze_photo
+from .quality import FaceAnalyzer, analyze_photo, color_hist_similarity
 from .video_concat import extract_video_signatures, probe_video_details, suggest_concat_groups
 
 log = logging.getLogger(__name__)
@@ -609,6 +609,7 @@ def run_scan_pipeline(
         and e.path.suffix.lower() in DISPLAY_IMAGE_EXTS
         and (
             (e.cache.get("sharpness") is None and not e.cache.get("is_broken"))
+            or (e.cache.get("color_sig") is None and not e.cache.get("is_broken"))
             or (enable_faces and e.cache.get("face_count") is None and not e.cache.get("is_broken"))
         )
     ]
@@ -632,6 +633,8 @@ def run_scan_pipeline(
                         c["height"] = pq.height
                     if pq.phash:
                         c["phash"] = pq.phash
+                    if pq.color_sig:
+                        c["color_sig"] = pq.color_sig
                     if pq.sharpness is not None:
                         c["sharpness"] = pq.sharpness
                     c["blur_kind"] = pq.blur_kind
@@ -839,7 +842,12 @@ def run_scan_pipeline(
         allow_time: bool,
     ) -> bool:
         dist = hi - hj
-        if dist > max(preset.phash_dup_threshold, preset.series_phash_threshold):
+        max_allowed = max(
+            preset.phash_dup_threshold,
+            preset.series_phash_threshold,
+            preset.short_burst_phash_max,
+        )
+        if dist > max_allowed:
             return False
         close_burst = False
         gap_sec: float | None = None
@@ -851,6 +859,21 @@ def run_scan_pipeline(
             )
         if close_burst:
             return True
+        # Короткая живая серия (одна камера, <= 10 сек): движение/сдвиг кадра может дать
+        # высокий pHash (до ~30 бит), поэтому подтверждаем сходством цветовой HSV-палитры.
+        if (
+            allow_time
+            and gap_sec is not None
+            and gap_sec <= preset.short_burst_window_sec
+            and dist <= preset.short_burst_phash_max
+            and _aspect_close(ea, eb, 0.05)
+        ):
+            cam_a = str(ea.cache.get("camera_model") or "").strip().lower()
+            cam_b = str(eb.cache.get("camera_model") or "").strip().lower()
+            if not (cam_a and cam_b and cam_a != cam_b):
+                csim = color_hist_similarity(ea.cache.get("color_sig"), eb.cache.get("color_sig"))
+                if csim is not None and csim >= preset.short_burst_color_min:
+                    return True
         # Для кадров с разными надёжными EXIF-временами (разница > 2 мин) и не из мессенджера
         # используем более строгий порог дублей, чтобы не сливать разные сюжеты дня.
         dsi = str(ea.cache.get("date_source") or "")

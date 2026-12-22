@@ -33,6 +33,7 @@ class PhotoQuality:
     width: int | None = None
     height: int | None = None
     phash: str | None = None
+    color_sig: str | None = None
     sharpness: float | None = None
     blur_kind: str = "none"
     exposure: float = 0.0
@@ -46,6 +47,34 @@ class PhotoQuality:
     face_sharpness: float | None = None
     face_area_ratio: float | None = None
     face_bbox_json: str | None = None
+
+
+def compute_color_sig(rgb_img: Image.Image) -> str:
+    """Компактная нормализованная HSV-гистограмма (12 H + 6 S) для коротких серий."""
+    small = rgb_img.resize((128, 128), Image.Resampling.BILINEAR)
+    hsv = np.asarray(small.convert("HSV"), dtype=np.float32)
+    h_hist, _ = np.histogram(hsv[:, :, 0], bins=12, range=(0, 256))
+    s_hist, _ = np.histogram(hsv[:, :, 1], bins=6, range=(0, 256))
+    h_norm = h_hist / max(1.0, float(h_hist.sum()))
+    s_norm = s_hist / max(1.0, float(s_hist.sum()))
+    vals = [float(v) for v in h_norm] + [float(v) for v in s_norm]
+    return ",".join(f"{v:.4f}" for v in vals)
+
+
+def color_hist_similarity(sig_a: str | None, sig_b: str | None) -> float | None:
+    """Сходство двух HSV-гистограмм (0..1): 0.65 * Hue + 0.35 * Saturation."""
+    if not sig_a or not sig_b:
+        return None
+    try:
+        va = np.fromstring(sig_a, sep=",", dtype=np.float32)
+        vb = np.fromstring(sig_b, sep=",", dtype=np.float32)
+        if va.size != 18 or vb.size != 18:
+            return None
+        h_sim = 1.0 - 0.5 * float(np.abs(va[:12] - vb[:12]).sum())
+        s_sim = 1.0 - 0.5 * float(np.abs(va[12:] - vb[12:]).sum())
+        return max(0.0, min(1.0, 0.65 * h_sim + 0.35 * s_sim))
+    except Exception:
+        return None
 
 
 def compute_technical_from_gray(gray_arr: np.ndarray[Any, Any]) -> dict[str, Any]:
@@ -325,6 +354,12 @@ def analyze_photo(path: Path, face_analyzer: FaceAnalyzer | None = None) -> Phot
         except Exception:
             phash_str = None
 
+        color_sig_str: str | None = None
+        try:
+            color_sig_str = compute_color_sig(rgb)
+        except Exception:
+            color_sig_str = None
+
         gray = rgb.convert("L")
         gray.thumbnail((512, 512), Image.Resampling.LANCZOS)
         gray_arr = np.asarray(gray, dtype=np.float32)
@@ -339,6 +374,7 @@ def analyze_photo(path: Path, face_analyzer: FaceAnalyzer | None = None) -> Phot
             width=w,
             height=h,
             phash=phash_str,
+            color_sig=color_sig_str,
             sharpness=tech["sharpness"],
             blur_kind=tech["blur_kind"],
             exposure=tech["exposure"],

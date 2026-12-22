@@ -733,7 +733,7 @@ def create_app(config_path: Path, *, enable_faces: bool = True) -> FastAPI:
     # --- video concat ---
 
     @app.get("/api/session/{sid}/concat")
-    def api_get_concat(sid: str) -> JSONResponse:
+    def api_get_concat(sid: str, include_all: bool = Query(False)) -> JSONResponse:
         db = _db()
         if db.get_session(sid) is None:
             raise HTTPException(404, "Сессия не найдена")
@@ -743,7 +743,8 @@ def create_app(config_path: Path, *, enable_faces: bool = True) -> FastAPI:
             g["clips"] = [_attach_tz(c, tz) for c in g["clips"]]
         assigned_ids: set[int] = {int(c["item_id"]) for g in groups for c in g["clips"]}
         unassigned_videos = [
-            _attach_tz(v, tz) for v in db.list_unassigned_videos(sid, assigned_ids)
+            _attach_tz(v, tz)
+            for v in db.list_unassigned_videos(sid, assigned_ids, include_trashed=include_all)
         ]
         summary = db.compute_session_summary(sid)
         return JSONResponse(

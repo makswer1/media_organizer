@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS file_cache (
     video_last_sig  TEXT,
     meta_ver        INTEGER NOT NULL DEFAULT 0,
     cached_home_tz  TEXT,
+    color_sig       TEXT,
     updated_at      REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_file_cache_size ON file_cache(size);
@@ -183,6 +184,7 @@ _VIDEO_CACHE_MIGRATIONS = (
     ("tz_offset", "TEXT"),
     ("meta_ver", "INTEGER NOT NULL DEFAULT 0"),
     ("cached_home_tz", "TEXT"),
+    ("color_sig", "TEXT"),
 )
 
 _SESSION_ITEMS_MIGRATIONS = (
@@ -295,6 +297,7 @@ class StateDB:
                 r.get("video_last_sig"),
                 int(r.get("meta_ver") or 0),
                 r.get("cached_home_tz"),
+                r.get("color_sig"),
                 now,
             )
             for r in rows
@@ -312,8 +315,8 @@ class StateDB:
                     eyes_closed, smile, face_sharpness, face_area_ratio,
                     face_bbox, is_broken, video_codec, audio_codec, video_fps,
                     video_orientation, video_rotation, video_first_sig, video_last_sig,
-                    meta_ver, cached_home_tz, updated_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    meta_ver, cached_home_tz, color_sig, updated_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(path) DO UPDATE SET
                     size=excluded.size,
                     mtime_ns=excluded.mtime_ns,
@@ -352,6 +355,7 @@ class StateDB:
                     video_last_sig=excluded.video_last_sig,
                     meta_ver=excluded.meta_ver,
                     cached_home_tz=excluded.cached_home_tz,
+                    color_sig=excluded.color_sig,
                     updated_at=excluded.updated_at
                 """,
                 params,
@@ -864,8 +868,10 @@ class StateDB:
             g["included_count"] = sum(1 for c in g["clips"] if c["included"])
         return groups
 
-    def list_unassigned_videos(self, session_id: str, assigned_ids: set[int]) -> list[dict[str, Any]]:
-        """Одним запросом возвращает свободные видео сессии (keep) с параметрами из file_cache."""
+    def list_unassigned_videos(
+        self, session_id: str, assigned_ids: set[int], *, include_trashed: bool = False
+    ) -> list[dict[str, Any]]:
+        """Одним запросом возвращает свободные видео сессии с параметрами из file_cache."""
         with self._lock:
             rows = self.conn.execute(
                 """
@@ -881,7 +887,9 @@ class StateDB:
         out: list[dict[str, Any]] = []
         for r in rows:
             d = self._hydrate_item(dict(r))
-            if d["effective_action"] != "keep" or int(d["item_id"]) in assigned_ids:
+            if int(d["item_id"]) in assigned_ids:
+                continue
+            if not include_trashed and d["effective_action"] != "keep":
                 continue
             d["orientation"] = d.get("video_orientation") or (
                 "portrait"
@@ -981,6 +989,12 @@ class StateDB:
                 """,
                 [(session_id, gid, iid, pos, 1, None, None) for pos, iid in enumerate(ordered_ids)],
             )
+            # Сбрасываем возможный статус trash/bad у добавленных клипов в keep
+            self.conn.execute(
+                f"UPDATE session_items SET user_action='keep' "
+                f"WHERE session_id=? AND item_id IN ({oph})",
+                [session_id, *ordered_ids],
+            )
             self._recompute_concat_group_meta(session_id, gid)
             self.conn.commit()
         return next(g for g in self.list_concat_groups(session_id) if g["group_id"] == gid)
@@ -1057,6 +1071,11 @@ class StateDB:
                         "(session_id, group_id, item_id, position, included, gap_sec, similarity) "
                         "VALUES (?,?,?,?,1,NULL,NULL)",
                         (session_id, group_id, iid, next_pos),
+                    )
+                    # Сбрасываем возможный статус trash/bad у добавленного клипа в keep
+                    self.conn.execute(
+                        "UPDATE session_items SET user_action='keep' WHERE session_id=? AND item_id=?",
+                        (session_id, iid),
                     )
                     next_pos += 1
             self._recompute_concat_group_meta(session_id, group_id)

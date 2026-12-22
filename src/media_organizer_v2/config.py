@@ -25,6 +25,9 @@ class CullPreset:
     phash_dup_threshold: int
     blur_sharpness_min: float
     auto_trash_series_losers: bool
+    short_burst_window_sec: float = 10.0
+    short_burst_phash_max: int = 30
+    short_burst_color_min: float = 0.78
 
 
 CULL_PRESETS: dict[AutoCullMode, CullPreset] = {
@@ -36,6 +39,9 @@ CULL_PRESETS: dict[AutoCullMode, CullPreset] = {
         phash_dup_threshold=8,
         blur_sharpness_min=35.0,
         auto_trash_series_losers=False,
+        short_burst_window_sec=5.0,
+        short_burst_phash_max=24,
+        short_burst_color_min=0.84,
     ),
     "balanced": CullPreset(
         name="balanced",
@@ -45,6 +51,9 @@ CULL_PRESETS: dict[AutoCullMode, CullPreset] = {
         phash_dup_threshold=10,
         blur_sharpness_min=50.0,
         auto_trash_series_losers=False,
+        short_burst_window_sec=10.0,
+        short_burst_phash_max=30,
+        short_burst_color_min=0.78,
     ),
     "aggressive": CullPreset(
         name="aggressive",
@@ -54,6 +63,9 @@ CULL_PRESETS: dict[AutoCullMode, CullPreset] = {
         phash_dup_threshold=12,
         blur_sharpness_min=70.0,
         auto_trash_series_losers=True,
+        short_burst_window_sec=15.0,
+        short_burst_phash_max=32,
+        short_burst_color_min=0.72,
     ),
 }
 
