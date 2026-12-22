@@ -256,7 +256,6 @@
             <button type="button" class="btn primary sm" id="btn-toggle-zoom" data-tip="Открыть окно сравнения 2 фото с синхронным зумом по глазам/лицам (Z)">🔍 Сравнить 2 фото (зум)</button>
             <button type="button" class="btn secondary sm" id="btn-series-keep-all" data-tip="Оставить все кадры этой серии в архиве (A)">Оставить все</button>
             <button type="button" class="btn danger sm" id="btn-series-trash-all" data-tip="Отправить все кадры этой серии в корзину (Del)">Удалить серию</button>
-            <button type="button" class="btn secondary sm" id="btn-series-accept-all" data-tip="Подтвердить автоматический выбор программы для всех ещё не просмотренных серий">✓ Принять все от программы</button>
             <button type="button" class="btn primary sm" data-next-tab="bad" data-tip="Перейти к следующему разделу «Неудачные кадры»">Неудачные →</button>
           </div>
         </div>
@@ -274,6 +273,9 @@
           <span><kbd>A</kbd> Оставить все</span>
           <span><kbd>Del</kbd> Удалить всю серию</span>
           <span><kbd>F</kbd> Полный экран</span>
+        </div>
+        <div class="series-bulk-footer">
+          <button type="button" class="btn secondary sm" id="btn-series-accept-all" data-tip="Подтвердить автоматический выбор программы для всех ещё не просмотренных серий (с запросом подтверждения)">✓ Принять все от программы</button>
         </div>
       </div>
 
@@ -482,6 +484,13 @@
       <div id="lb-actions" class="lb-actions hidden">
         <button type="button" class="btn sm" id="lb-toggle-action" data-tip="Переключить статус файла: оставить / в корзину (Space или Del)">В корзину</button>
         <span class="lb-hotkeys muted small"><kbd>←</kbd>/<kbd>→</kbd> листать · <kbd>Space</kbd> оставить/удалить · <kbd>Esc</kbd> закрыть</span>
+      </div>
+      <div id="lb-concat-actions" class="lb-actions lb-concat-actions hidden">
+        <button type="button" class="btn secondary sm" id="lb-cc-left" data-tip="Сдвинуть клип левее в порядке склейки">◀ Левее</button>
+        <button type="button" class="btn sm" id="lb-cc-toggle" data-tip="Включить или исключить этот клип из склейки (останется в группе)">✓ Включён</button>
+        <button type="button" class="btn secondary sm" id="lb-cc-right" data-tip="Сдвинуть клип правее в порядке склейки">Правее ▶</button>
+        <button type="button" class="btn secondary sm" id="lb-cc-detach" data-tip="Вывести из группы — пойдёт отдельным видео в архив">↗ Вывести из группы</button>
+        <button type="button" class="btn danger sm" id="lb-cc-trash" data-tip="Удалить это видео в корзину">🗑 В корзину</button>
       </div>
     </div>
   </div>

@@ -811,6 +811,42 @@ def create_app(config_path: Path, *, enable_faces: bool = True) -> FastAPI:
             {"ok": True, "trashed": trashed, "summary": db.compute_session_summary(sid)}
         )
 
+    @app.post("/api/session/{sid}/concat/groups/{gid}/clips/{item_id}/trash")
+    def api_trash_concat_clip(sid: str, gid: str, item_id: int) -> JSONResponse:
+        db = _db()
+        if db.get_session(sid) is None:
+            raise HTTPException(404, "Сессия не найдена")
+        try:
+            group_deleted = db.trash_concat_clip(sid, gid, item_id)
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        _bump_state_ver()
+        return JSONResponse(
+            {
+                "ok": True,
+                "group_deleted": group_deleted,
+                "summary": db.compute_session_summary(sid),
+            }
+        )
+
+    @app.delete("/api/session/{sid}/concat/groups/{gid}/clips/{item_id}")
+    def api_detach_concat_clip(sid: str, gid: str, item_id: int) -> JSONResponse:
+        db = _db()
+        if db.get_session(sid) is None:
+            raise HTTPException(404, "Сессия не найдена")
+        try:
+            group_deleted = db.remove_concat_clip(sid, gid, item_id)
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        _bump_state_ver()
+        return JSONResponse(
+            {
+                "ok": True,
+                "group_deleted": group_deleted,
+                "summary": db.compute_session_summary(sid),
+            }
+        )
+
     @app.post("/api/session/{sid}/concat/approve-all")
     def api_approve_all_concat(sid: str) -> JSONResponse:
         db = _db()
@@ -1095,6 +1131,13 @@ def create_app(config_path: Path, *, enable_faces: bool = True) -> FastAPI:
                         ),
                         "month_key": mk,
                         "clip_count": None,
+                        "bucket": src_item.get("bucket") if src_item is not None else None,
+                        "from_series": bool(src_item is not None and src_item.get("bucket") == "series"),
+                        "series_reviewed": bool(
+                            src_item is not None
+                            and src_item.get("bucket") == "series"
+                            and src_item.get("user_action") is not None
+                        ),
                         **compute_tz_info(
                             src_item.get("date_iso") if src_item is not None else None,
                             tz,
@@ -1140,6 +1183,9 @@ def create_app(config_path: Path, *, enable_faces: bool = True) -> FastAPI:
                         "reason": f"Склейка {clip_count} видео по времени 1-го клипа",
                         "month_key": f"{pc.first_dt.year:04d}-{pc.first_dt.month:02d}",
                         "clip_count": clip_count,
+                        "bucket": "keep",
+                        "from_series": False,
+                        "series_reviewed": False,
                         **compute_tz_info(
                             pc.first_dt.isoformat(), tz, explicit_tz_offset=exp_tz_c
                         ),

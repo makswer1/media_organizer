@@ -2135,7 +2135,7 @@ tbody tr:last-child td {
   padding-bottom: 6px;
 }
 .concat-clip {
-  flex: 0 0 194px;
+  flex: 0 0 228px;
   background: var(--bg-elevated);
   border: 1.5px solid var(--green-border);
   border-radius: 10px;
@@ -2196,11 +2196,17 @@ tbody tr:last-child td {
 .clip-actions-row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
+}
+.clip-actions-row .btn.sm {
+  padding: 4px 7px;
+  font-size: 12px;
+  min-width: 0;
 }
 .clip-actions-row .btn.clip-move {
-  padding: 4px 7px;
+  padding: 4px 6px;
   font-size: 11px;
+  flex-shrink: 0;
 }
 
 .broken-thumb-stub {
@@ -2564,7 +2570,15 @@ tbody tr:last-child td {
   box-shadow: var(--shadow-md);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+  pointer-events: none;
   animation: popIn 0.18s var(--ease);
+}
+body.cmp-open .toast {
+  top: 64px;
+  bottom: auto;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
 }
 
 .app-tooltip {
@@ -2938,4 +2952,52 @@ tbody tr:last-child td {
   line-height: 1.45;
   word-break: break-word;
   font-variant-numeric: tabular-nums;
+}
+
+.preview-series-badge {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  background: var(--amber-bg);
+  background-color: rgba(48, 38, 22, 0.88);
+  color: #f8dfa8;
+  border: 1px solid rgba(212, 155, 75, 0.58);
+  border-radius: var(--radius-pill);
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: auto;
+  z-index: 2;
+}
+html[data-theme="light"] .preview-series-badge,
+[data-theme="light"] .preview-series-badge {
+  background-color: rgba(133, 85, 20, 0.90);
+  color: #fff6e6;
+  border-color: rgba(179, 120, 41, 0.65);
+}
+
+.series-bulk-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.clip-actions-row .btn.clip-trash,
+.clip-actions-row .btn.clip-detach {
+  padding: 4px 6px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.lb-concat-actions {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.v-pick-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
 }

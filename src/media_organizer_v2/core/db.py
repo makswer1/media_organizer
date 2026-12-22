@@ -1109,6 +1109,92 @@ class StateDB:
             self.conn.commit()
             return len(item_ids)
 
+    def trash_concat_clip(self, session_id: str, group_id: str, item_id: int) -> bool:
+        """Удаляет один клип из группы склейки и отправляет его в корзину.
+
+        Возвращает True, если группа расформирована (осталось меньше 2 клипов).
+        """
+        with self._lock:
+            exists = self.conn.execute(
+                "SELECT 1 FROM concat_group_clips WHERE session_id=? AND group_id=? AND item_id=?",
+                (session_id, group_id, item_id),
+            ).fetchone()
+            if exists is None:
+                raise ValueError(f"Клип {item_id} не найден в группе {group_id}")
+            self.conn.execute(
+                "DELETE FROM concat_group_clips WHERE session_id=? AND group_id=? AND item_id=?",
+                (session_id, group_id, item_id),
+            )
+            self.conn.execute(
+                "UPDATE session_items SET user_action='trash' WHERE session_id=? AND item_id=?",
+                (session_id, item_id),
+            )
+            rem_rows = self.conn.execute(
+                "SELECT item_id FROM concat_group_clips "
+                "WHERE session_id=? AND group_id=? ORDER BY position ASC",
+                (session_id, group_id),
+            ).fetchall()
+            if len(rem_rows) < 2:
+                self.conn.execute(
+                    "DELETE FROM concat_group_clips WHERE session_id=? AND group_id=?",
+                    (session_id, group_id),
+                )
+                self.conn.execute(
+                    "DELETE FROM concat_groups WHERE session_id=? AND group_id=?",
+                    (session_id, group_id),
+                )
+                self.conn.commit()
+                return True
+            self.conn.executemany(
+                "UPDATE concat_group_clips SET position=? "
+                "WHERE session_id=? AND group_id=? AND item_id=?",
+                [(pos, session_id, group_id, int(r["item_id"])) for pos, r in enumerate(rem_rows)],
+            )
+            self._recompute_concat_group_meta(session_id, group_id)
+            self.conn.commit()
+            return False
+
+    def remove_concat_clip(self, session_id: str, group_id: str, item_id: int) -> bool:
+        """Выводит клип из группы склейки — он остаётся отдельным видео в архиве.
+
+        Возвращает True, если группа расформирована (осталось меньше 2 клипов).
+        """
+        with self._lock:
+            exists = self.conn.execute(
+                "SELECT 1 FROM concat_group_clips WHERE session_id=? AND group_id=? AND item_id=?",
+                (session_id, group_id, item_id),
+            ).fetchone()
+            if exists is None:
+                raise ValueError(f"Клип {item_id} не найден в группе {group_id}")
+            self.conn.execute(
+                "DELETE FROM concat_group_clips WHERE session_id=? AND group_id=? AND item_id=?",
+                (session_id, group_id, item_id),
+            )
+            rem_rows = self.conn.execute(
+                "SELECT item_id FROM concat_group_clips "
+                "WHERE session_id=? AND group_id=? ORDER BY position ASC",
+                (session_id, group_id),
+            ).fetchall()
+            if len(rem_rows) < 2:
+                self.conn.execute(
+                    "DELETE FROM concat_group_clips WHERE session_id=? AND group_id=?",
+                    (session_id, group_id),
+                )
+                self.conn.execute(
+                    "DELETE FROM concat_groups WHERE session_id=? AND group_id=?",
+                    (session_id, group_id),
+                )
+                self.conn.commit()
+                return True
+            self.conn.executemany(
+                "UPDATE concat_group_clips SET position=? "
+                "WHERE session_id=? AND group_id=? AND item_id=?",
+                [(pos, session_id, group_id, int(r["item_id"])) for pos, r in enumerate(rem_rows)],
+            )
+            self._recompute_concat_group_meta(session_id, group_id)
+            self.conn.commit()
+            return False
+
     def approve_all_concat_groups(self, session_id: str) -> int:
         with self._lock:
             cur = self.conn.execute(

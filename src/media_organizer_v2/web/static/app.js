@@ -21,6 +21,32 @@
   const PREVIEW_THUMB_MAX = 680;
   const PREVIEW_THUMB_DEFAULT = 340;
   const PREVIEW_HD_THRESHOLD = 380;
+  const CMP_PREFS_KEY = 'mo2_cmp_prefs';
+
+  function loadCmpPrefs() {
+    try {
+      const raw = localStorage.getItem(CMP_PREFS_KEY);
+      if (raw) {
+        const p = JSON.parse(raw);
+        const z = Number(p.zoom);
+        const zoom = Number.isFinite(z) ? Math.max(1.0, Math.min(6.0, z)) : 3.0;
+        const faceMode = typeof p.faceMode === 'boolean' ? p.faceMode : true;
+        return { zoom, faceMode };
+      }
+    } catch {}
+    return { zoom: 3.0, faceMode: true };
+  }
+
+  function saveCmpPrefs() {
+    try {
+      localStorage.setItem(CMP_PREFS_KEY, JSON.stringify({
+        zoom: state.cmpZoom,
+        faceMode: state.cmpFaceMode,
+      }));
+    } catch {}
+  }
+
+  const _initCmpPrefs = loadCmpPrefs();
 
   function loadSavedThumbSize() {
     try {
@@ -90,10 +116,10 @@
     cmpOpen: false,
     cmpIdxA: 0,
     cmpIdxB: 1,
-    cmpZoom: 3.0,
+    cmpZoom: _initCmpPrefs.zoom,
     cmpPanX: 0,
     cmpPanY: 0,
-    cmpFaceMode: true,
+    cmpFaceMode: _initCmpPrefs.faceMode,
     cmpRaf: 0,
   };
 
@@ -1539,6 +1565,8 @@
                       <button type="button" class="btn sm ${c.included ? 'success' : 'secondary'}" style="flex:1;" data-toggle-clip="${c.item_id}" data-tip="${c.included ? 'Исключить этот клип из склейки (останется отдельным видео)' : 'Включить этот клип обратно в склейку'}">
                         ${c.included ? '✓ Включён' : '✕ Исключён'}
                       </button>
+                      <button type="button" class="btn secondary clip-detach" data-detach-clip="${c.item_id}" data-tip="Вывести из группы — пойдёт отдельным видео в архив">↗</button>
+                      <button type="button" class="btn danger clip-trash" data-trash-clip="${c.item_id}" data-tip="Удалить это видео в корзину (убрать из группы и не переносить в архив)">🗑</button>
                       <button type="button" class="btn secondary clip-move" data-move-clip="${cIdx}" data-dir="1" ${cIdx === g.clips.length - 1 ? 'disabled' : ''} data-tip="Сдвинуть клип правее">▶</button>
                     </div>
                   </div>
@@ -1657,10 +1685,55 @@
             await loadConcat();
           });
         });
+        card.querySelectorAll('[data-detach-clip]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const iid = Number(btn.dataset.detachClip);
+            const res = await api(
+              `/api/session/${state.session.session_id}/concat/groups/${encodeURIComponent(gid)}/clips/${iid}`,
+              { method: 'DELETE' },
+            );
+            if (res.summary && state.session) {
+              state.session.summary = res.summary;
+              updateSummaryUI(res.summary);
+            }
+            toast(
+              res.group_deleted
+                ? 'Видео выведено — группа разобрана, оба пойдут отдельно'
+                : 'Видео выведено из группы — пойдёт отдельно в архив',
+            );
+            await loadConcat();
+          });
+        });
+        card.querySelectorAll('[data-trash-clip]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const iid = Number(btn.dataset.trashClip);
+            const res = await api(
+              `/api/session/${state.session.session_id}/concat/groups/${encodeURIComponent(gid)}/clips/${iid}/trash`,
+              { method: 'POST' },
+            );
+            state.manualVideoPick.delete(iid);
+            if (res.summary && state.session) {
+              state.session.summary = res.summary;
+              updateSummaryUI(res.summary);
+            }
+            toast(res.group_deleted ? 'Видео в корзине — группа разобрана' : 'Видео отправлено в корзину');
+            await loadConcat();
+          });
+        });
         card.querySelectorAll('[data-play]').forEach((img) => {
           img.addEventListener('click', () => {
-            const c = g.clips.find((x) => x.path === img.dataset.play);
-            if (c) openLightbox({ ...c, is_video: true });
+            const clipList = g.clips.map((x) => {
+              const gapTxt = x.gap_sec != null ? `+${Math.round(x.gap_sec / 60)} мин` : '1-й клип';
+              const simTxt = x.similarity != null ? ` · сходство ${Math.round(x.similarity * 100)}%` : '';
+              return {
+                ...x,
+                is_video: true,
+                _concatGid: gid,
+                reason: `${fmtDtShort(x.date_iso)} · ${fmtDur(x.duration_sec)} · ${gapTxt}${simTxt}`,
+              };
+            });
+            const cIdx = clipList.findIndex((x) => x.path === img.dataset.play);
+            if (cIdx >= 0) openLightbox(clipList[cIdx], clipList, cIdx);
           });
         });
         const addBtn = card.querySelector('[data-add-btn]');
@@ -1696,6 +1769,9 @@
               <div class="tile-body">
                 <div class="tile-name" title="${esc(v.path)}">${tzBadgeHtml(v)}${esc(baseName(v.path))}</div>
                 <div class="tile-reason">${fmtDtShort(v.date_iso)} · ${fmtDur(v.duration_sec)} ${v.orientation === 'portrait' ? '📱' : v.orientation === 'landscape' ? '🖥' : ''}</div>
+                <div class="v-pick-foot">
+                  <button type="button" class="btn danger sm" data-trash-unassigned="${v.item_id}" data-tip="Отправить это видео в корзину (можно восстановить в «Истории»)">🗑 В корзину</button>
+                </div>
               </div>
             </div>
           `;
@@ -1722,9 +1798,25 @@
         tile.addEventListener('click', toggle);
         tile.addEventListener('dblclick', (ev) => {
           ev.stopPropagation();
-          const v = unassigned.find((x) => x.item_id === vid);
-          if (v) openLightbox({ ...v, is_video: true });
+          const uList = unassigned.map((x) => ({
+            ...x,
+            is_video: true,
+            _unassignedVideo: true,
+            reason: `${fmtDtShort(x.date_iso)} · ${fmtDur(x.duration_sec)}`,
+          }));
+          const uIdx = uList.findIndex((x) => x.item_id === vid);
+          if (uIdx >= 0) openLightbox(uList[uIdx], uList, uIdx);
         });
+        const trashBtn = tile.querySelector('[data-trash-unassigned]');
+        if (trashBtn) {
+          trashBtn.addEventListener('click', async (ev) => {
+            ev.stopPropagation();
+            state.manualVideoPick.delete(vid);
+            await saveDecisions([{ item_id: vid, action: 'trash' }]);
+            toast('Видео отправлено в корзину');
+            await loadConcat();
+          });
+        }
       });
     }
     updateManualConcatBtn();
@@ -1932,6 +2024,9 @@
         const previewThumb = isBrokenItem(it)
           ? brokenStubHtml('Повреждён')
           : `<img class="preview-img" loading="lazy" data-src-path="${esc(it.src)}" data-is-video="${it.is_video ? '1' : '0'}" src="${thumbUrl(it.src, it.is_video, reqSize)}" onerror="window.__mo2ThumbErr(this)" alt="">`;
+        const seriesBadge = it.from_series
+          ? `<span class="preview-series-badge" data-tip="Прошёл отбор в разделе «Серии и дубли»${it.series_reviewed ? ' (проверено вами)' : ' (автовыбор программы)'}">◈ Из серии</span>`
+          : '';
         return `
           <div class="preview-tile ${cls} ${canToggle ? 'has-pick' : ''} ${state.previewSelected.has(idx) ? 'selected' : ''} ${it.is_video ? 'is-video' : ''} ${it.tz_differs ? 'tz-diff' : ''}" data-idx="${idx}">
             <div class="preview-img-wrap" data-plb="${idx}" data-tip="Открыть в полном размере">
@@ -1939,6 +2034,7 @@
               ${previewThumb}
               ${videoOverlayHtml(it.is_video, it.duration_sec, it.op_type === 'concat' ? it.clip_count : 0)}
               ${tzBadgeHtml(it, 'corner')}
+              ${seriesBadge}
               <span class="preview-verdict">${esc(verdictTxt)}</span>
             </div>
             <div class="preview-tile-body">
@@ -2564,14 +2660,65 @@
 
     const actWrap = $('lb-actions');
     const toggleBtn = $('lb-toggle-action');
-    const canToggle = file.item_id != null && state.lbOnChange != null;
+    const ccWrap = $('lb-concat-actions');
+    const isConcat = Boolean(file._concatGid);
+    const isUnassigned = Boolean(file._unassignedVideo);
+    const canToggle = !isConcat && !isUnassigned && file.item_id != null && state.lbOnChange != null;
     actWrap.classList.toggle('hidden', !canToggle);
     if (canToggle) {
       const isKeep = file.effective_action === 'keep';
       toggleBtn.className = `btn sm ${isKeep ? 'danger' : 'success'}`;
       toggleBtn.textContent = isKeep ? '🗑 В корзину (Space)' : '✓ Оставить (Space)';
     }
+    if (ccWrap) {
+      ccWrap.classList.toggle('hidden', !(isConcat || isUnassigned));
+      if (isConcat || isUnassigned) {
+        _syncLightboxConcatControls(file);
+      }
+    }
     lb.classList.remove('hidden');
+  }
+
+  function _syncLightboxConcatControls(file) {
+    const isConcat = Boolean(file._concatGid);
+    const hasList = Array.isArray(state.lbList) && state.lbList.length > 1;
+    const leftBtn = $('lb-cc-left');
+    const rightBtn = $('lb-cc-right');
+    const togBtn = $('lb-cc-toggle');
+    const detBtn = $('lb-cc-detach');
+    if (leftBtn) {
+      leftBtn.classList.toggle('hidden', !isConcat);
+      leftBtn.disabled = !hasList || state.lbIdx <= 0;
+    }
+    if (rightBtn) {
+      rightBtn.classList.toggle('hidden', !isConcat);
+      rightBtn.disabled = !hasList || state.lbIdx >= state.lbList.length - 1;
+    }
+    if (detBtn) detBtn.classList.toggle('hidden', !isConcat);
+    if (togBtn) {
+      togBtn.classList.toggle('hidden', !isConcat);
+      if (isConcat) {
+        const inc = Boolean(file.included);
+        togBtn.className = `btn sm ${inc ? 'success' : 'secondary'}`;
+        togBtn.textContent = inc ? '✓ Включён' : '✕ Исключён';
+      }
+    }
+    const posStr = (state.lbList && state.lbList.length > 1) ? `[${state.lbIdx + 1}/${state.lbList.length}] ` : '';
+    $('lb-caption').textContent = `${posStr}${baseName(file.path)} · ${fmtBytes(file.size)} · ${file.reason || ''}`;
+  }
+
+  function _advanceLightboxAfterRemove(groupDeleted) {
+    if (groupDeleted || !Array.isArray(state.lbList)) {
+      closeLightbox();
+      return;
+    }
+    state.lbList.splice(state.lbIdx, 1);
+    if (!state.lbList.length) {
+      closeLightbox();
+      return;
+    }
+    if (state.lbIdx >= state.lbList.length) state.lbIdx = state.lbList.length - 1;
+    _renderLightboxCurrent();
   }
 
   function openLightbox(file, list = null, idx = -1, onChange = null) {
@@ -2640,17 +2787,16 @@
     if (state.cmpIdxA === state.cmpIdxB) {
       state.cmpIdxB = (state.cmpIdxA + 1) % g.files.length;
     }
-    const hasFace = !!(g.files[state.cmpIdxA].face_bbox || g.files[state.cmpIdxB].face_bbox);
-    state.cmpZoom = hasFace ? 3.0 : 2.0;
     state.cmpPanX = 0;
     state.cmpPanY = 0;
-    state.cmpFaceMode = hasFace;
+    document.body.classList.add('cmp-open');
     $('compare-modal').classList.remove('hidden');
     renderCompare();
   }
 
   function closeCompare() {
     state.cmpOpen = false;
+    document.body.classList.remove('cmp-open');
     $('compare-modal').classList.add('hidden');
   }
 
@@ -2783,6 +2929,7 @@
   function setCmpZoom(nextZoom) {
     state.cmpZoom = Math.max(1.0, Math.min(8.0, nextZoom));
     $('cmp-zoom-label').textContent = `${Math.round(state.cmpZoom * 100)}%`;
+    saveCmpPrefs();
     scheduleCompareTransform();
   }
 
@@ -2844,6 +2991,7 @@
       state.cmpFaceMode = !state.cmpFaceMode;
       state.cmpPanX = 0;
       state.cmpPanY = 0;
+      saveCmpPrefs();
       renderCompare();
     });
     $('cmp-close').addEventListener('click', closeCompare);
@@ -3062,6 +3210,12 @@
     $('btn-series-trash-all').addEventListener('click', () => setAllInSeries('trash'));
     $('btn-series-accept-all').addEventListener('click', async () => {
       if (!state.session) return;
+      const ok = await confirmDialog(
+        'Принять все рекомендации программы?',
+        'Автовыбор программы будет применён ко всем ещё не разобранным сериям. Уже проверенные вами серии не изменятся.',
+        { okLabel: 'Принять все', okClass: 'btn primary' },
+      );
+      if (!ok) return;
       const res = await api(`/api/session/${state.session.session_id}/series/accept-all`, { method: 'POST' });
       state.session.summary = res.summary;
       updateSummaryUI(res.summary);
@@ -3248,6 +3402,102 @@
     $('lb-prev').addEventListener('click', () => stepLightbox(-1));
     $('lb-next').addEventListener('click', () => stepLightbox(1));
     $('lb-toggle-action').addEventListener('click', toggleLightboxItemAction);
+    const _getLbFile = () => (state.lbList && state.lbIdx >= 0 ? state.lbList[state.lbIdx] : state.lbCurrentFile);
+    if ($('lb-cc-toggle')) {
+      $('lb-cc-toggle').addEventListener('click', async () => {
+        const f = _getLbFile();
+        if (!f || !f._concatGid || !state.session) return;
+        const nextInc = !f.included;
+        await api(
+          `/api/session/${state.session.session_id}/concat/groups/${encodeURIComponent(f._concatGid)}`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clips: [{ item_id: f.item_id, included: nextInc }] }),
+          },
+        );
+        f.included = nextInc;
+        _syncLightboxConcatControls(f);
+        toast(nextInc ? 'Клип включён в склейку' : 'Клип исключён из склейки');
+        await loadConcat();
+      });
+    }
+    const _moveLbConcatClip = async (dir) => {
+      const f = _getLbFile();
+      if (!f || !f._concatGid || !Array.isArray(state.lbList) || !state.session) return;
+      const idx = state.lbIdx;
+      const targetIdx = idx + dir;
+      if (targetIdx < 0 || targetIdx >= state.lbList.length) return;
+      const tmp = state.lbList[idx];
+      state.lbList[idx] = state.lbList[targetIdx];
+      state.lbList[targetIdx] = tmp;
+      state.lbIdx = targetIdx;
+      await api(
+        `/api/session/${state.session.session_id}/concat/groups/${encodeURIComponent(f._concatGid)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            clips: state.lbList.map((c, pos) => ({ item_id: c.item_id, position: pos })),
+          }),
+        },
+      );
+      const prevBtn = $('lb-prev');
+      const nextBtn = $('lb-next');
+      if (prevBtn) prevBtn.disabled = state.lbIdx <= 0;
+      if (nextBtn) nextBtn.disabled = state.lbIdx >= state.lbList.length - 1;
+      _syncLightboxConcatControls(state.lbList[state.lbIdx]);
+      await loadConcat();
+    };
+    if ($('lb-cc-left')) $('lb-cc-left').addEventListener('click', () => _moveLbConcatClip(-1));
+    if ($('lb-cc-right')) $('lb-cc-right').addEventListener('click', () => _moveLbConcatClip(1));
+    if ($('lb-cc-detach')) {
+      $('lb-cc-detach').addEventListener('click', async () => {
+        const f = _getLbFile();
+        if (!f || !f._concatGid || !state.session) return;
+        const res = await api(
+          `/api/session/${state.session.session_id}/concat/groups/${encodeURIComponent(f._concatGid)}/clips/${f.item_id}`,
+          { method: 'DELETE' },
+        );
+        if (res.summary) {
+          state.session.summary = res.summary;
+          updateSummaryUI(res.summary);
+        }
+        toast(
+          res.group_deleted
+            ? 'Видео выведено — группа разобрана, оба пойдут отдельно'
+            : 'Видео выведено из группы — пойдёт отдельно в архив',
+        );
+        _advanceLightboxAfterRemove(Boolean(res.group_deleted));
+        await loadConcat();
+      });
+    }
+    if ($('lb-cc-trash')) {
+      $('lb-cc-trash').addEventListener('click', async () => {
+        const f = _getLbFile();
+        if (!f || !state.session) return;
+        if (f._concatGid) {
+          const res = await api(
+            `/api/session/${state.session.session_id}/concat/groups/${encodeURIComponent(f._concatGid)}/clips/${f.item_id}/trash`,
+            { method: 'POST' },
+          );
+          state.manualVideoPick.delete(f.item_id);
+          if (res.summary) {
+            state.session.summary = res.summary;
+            updateSummaryUI(res.summary);
+          }
+          toast(res.group_deleted ? 'Видео в корзине — группа разобрана' : 'Видео отправлено в корзину');
+          _advanceLightboxAfterRemove(Boolean(res.group_deleted));
+          await loadConcat();
+        } else if (f._unassignedVideo) {
+          state.manualVideoPick.delete(f.item_id);
+          await saveDecisions([{ item_id: f.item_id, action: 'trash' }]);
+          toast('Видео отправлено в корзину');
+          _advanceLightboxAfterRemove(false);
+          await loadConcat();
+        }
+      });
+    }
     $('lightbox').addEventListener('click', (ev) => {
       if (ev.target === $('lightbox')) closeLightbox();
     });
@@ -3278,7 +3528,18 @@
       if (!$('lightbox').classList.contains('hidden')) {
         if (ev.key === 'ArrowLeft') { ev.preventDefault(); stepLightbox(-1); }
         else if (ev.key === 'ArrowRight') { ev.preventDefault(); stepLightbox(1); }
-        else if (ev.key === ' ' || ev.key === 'Delete') { ev.preventDefault(); toggleLightboxItemAction(); }
+        else if (ev.key === 'Delete') {
+          ev.preventDefault();
+          const curF = state.lbList && state.lbIdx >= 0 ? state.lbList[state.lbIdx] : state.lbCurrentFile;
+          if (curF && (curF._concatGid || curF._unassignedVideo) && $('lb-cc-trash')) {
+            $('lb-cc-trash').click();
+          } else {
+            toggleLightboxItemAction();
+          }
+        } else if (ev.key === ' ' && state.lbOnChange) {
+          ev.preventDefault();
+          toggleLightboxItemAction();
+        }
         return;
       }
 

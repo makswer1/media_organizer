@@ -149,6 +149,8 @@ def test_full_web_api_flow(env_cfg: AppConfig, tmp_path: Path) -> None:
         assert pdata["counts"]["scope_videos"] == 0
         assert pdata["months"] == ["2025-04"]
         assert "duration_sec" in pdata["items"][0]
+        assert pdata["items"][0]["from_series"] is True
+        assert pdata["items"][0]["bucket"] == "series"
         assert "Тест" in pdata["items"][0]["dst_name"]
         assert "2025-04 Тест" in pdata["items"][0]["dst_folder"]
         code, pphoto = _req(base, "GET", f"/api/session/{sid}/apply-preview?scope=keep&media=photo")

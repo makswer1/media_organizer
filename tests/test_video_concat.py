@@ -309,11 +309,33 @@ def test_concat_web_api_crud(env_cfg: AppConfig, tmp_path: Path) -> None:
         assert len(cdata2["groups"]) == 0
         assert len(cdata2["unassigned_videos"]) == 2
 
-        # Re-create and TRASH group — group deleted AND clips sent to trash
-        code, created2 = _req(base, "POST", f"/api/session/{sid}/concat/groups", {"item_ids": ids, "title": "Удалить"})
+        # Re-create, trash a SINGLE clip (2->1 dissolves group, 1 remains unassigned), verify!
+        code, created2 = _req(base, "POST", f"/api/session/{sid}/concat/groups", {"item_ids": ids, "title": "Один"})
         assert code == 200
         gid2 = created2["group"]["group_id"]
-        code, tres = _req(base, "POST", f"/api/session/{sid}/concat/groups/{gid2}/trash")
+        code, tcres = _req(base, "POST", f"/api/session/{sid}/concat/groups/{gid2}/clips/{ids[0]}/trash")
+        assert code == 200 and tcres["group_deleted"] is True
+        _, cdata_mid = _req(base, "GET", f"/api/session/{sid}/concat")
+        assert len(cdata_mid["groups"]) == 0
+        assert [v["item_id"] for v in cdata_mid["unassigned_videos"]] == [ids[1]]
+        # Restore clip 0 so group trash check below still works cleanly
+        _req(base, "POST", f"/api/session/{sid}/decisions", {"decisions": [{"item_id": ids[0], "action": "keep"}]})
+
+        # Re-create and DETACH a single clip (2->1 dissolves group, BOTH remain unassigned in archive)
+        code, created_d = _req(base, "POST", f"/api/session/{sid}/concat/groups", {"item_ids": ids, "title": "Отделить"})
+        assert code == 200
+        gid_d = created_d["group"]["group_id"]
+        code, dres = _req(base, "DELETE", f"/api/session/{sid}/concat/groups/{gid_d}/clips/{ids[0]}")
+        assert code == 200 and dres["group_deleted"] is True
+        _, cdata_det = _req(base, "GET", f"/api/session/{sid}/concat")
+        assert len(cdata_det["groups"]) == 0
+        assert {v["item_id"] for v in cdata_det["unassigned_videos"]} == set(ids)
+
+        # Re-create and TRASH whole group — group deleted AND clips sent to trash
+        code, created3 = _req(base, "POST", f"/api/session/{sid}/concat/groups", {"item_ids": ids, "title": "Удалить"})
+        assert code == 200
+        gid3 = created3["group"]["group_id"]
+        code, tres = _req(base, "POST", f"/api/session/{sid}/concat/groups/{gid3}/trash")
         assert code == 200 and tres["trashed"] == 2
         assert tres["summary"]["counts"]["effective_trash"] >= 2
         _, cdata3 = _req(base, "GET", f"/api/session/{sid}/concat")
