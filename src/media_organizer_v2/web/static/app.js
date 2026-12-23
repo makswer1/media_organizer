@@ -1965,7 +1965,7 @@
       tile.classList.remove('move', 'trash', 'selected');
       tile.classList.add(nextOp);
       const verdictEl = tile.querySelector('.preview-verdict');
-      if (verdictEl) verdictEl.textContent = nextOp === 'trash' ? 'В корзину' : 'В архив';
+      if (verdictEl) verdictEl.textContent = nextOp === 'trash' ? '🗑 В корзину' : 'В архив';
       const btn = tile.querySelector(`[data-ptoggle="${idx}"]`);
       if (btn) {
         btn.className = `btn sm ${nextOp === 'trash' ? 'success' : 'danger'}`;
@@ -2042,7 +2042,7 @@
       .map((it, idx) => {
         const cls = it.op_type === 'trash' ? 'trash' : (it.op_type === 'concat' ? 'concat' : 'move');
         const verdictTxt = it.op_type === 'trash'
-          ? 'В корзину'
+          ? '🗑 В корзину'
           : (it.op_type === 'concat' ? `🎬 Склейка (${it.clip_count})` : (it.is_companion ? 'Пара · архив' : 'В архив'));
         const folderLabel = it.dst_folder ? `${it.dst_folder}\\` : '';
         const canToggle = it.item_id != null && it.op_type !== 'concat' && !it.is_companion;
@@ -2686,6 +2686,10 @@
     const c = $('lb-content');
     const file = state.lbList && state.lbIdx >= 0 ? state.lbList[state.lbIdx] : state.lbCurrentFile;
     if (!file) return;
+    const isTrash = file.op_type === 'trash' || file.effective_action === 'trash';
+    lb.classList.toggle('lb-is-trash', isTrash);
+    const trashBanner = $('lb-trash-banner');
+    if (trashBanner) trashBanner.classList.toggle('hidden', !isTrash);
     if (isBrokenItem(file)) {
       c.innerHTML = `<div class="lb-broken"><strong>⚠ Файл повреждён или пуст</strong><div class="muted small">${esc(baseName(file.path))} · ${fmtBytes(file.size)}<br>${esc(file.reason || 'Не удалось декодировать изображение')}</div></div>`;
     } else if (file.is_video) {
@@ -2709,6 +2713,8 @@
         else if (file.op_type === 'concat') pills.push(`<span class="lb-pill concat">🎬 Склейка (${file.clip_count || 0})</span>`);
         else if (file.is_companion) pills.push('<span class="lb-pill keep">Пара · архив</span>');
         else pills.push('<span class="lb-pill keep">В архив</span>');
+      } else if (isTrash) {
+        pills.push('<span class="lb-pill trash">🗑 В корзину</span>');
       }
       if (file.is_video) {
         const durTxt = file.duration_sec != null ? ` · ${fmtDur(file.duration_sec)}` : '';
@@ -2810,7 +2816,11 @@
   }
 
   function closeLightbox() {
-    $('lightbox').classList.add('hidden');
+    const lb = $('lightbox');
+    lb.classList.add('hidden');
+    lb.classList.remove('lb-is-trash');
+    const trashBanner = $('lb-trash-banner');
+    if (trashBanner) trashBanner.classList.add('hidden');
     $('lb-content').innerHTML = '';
     state.lbCurrentFile = null;
     state.lbList = null;

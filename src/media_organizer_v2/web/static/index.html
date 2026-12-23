@@ -484,6 +484,7 @@
     <button type="button" class="lb-close" id="lb-close" data-tip="Закрыть просмотр (Esc)">×</button>
     <button type="button" class="lb-nav lb-prev hidden" id="lb-prev" data-tip="Предыдущий файл (←)">‹</button>
     <button type="button" class="lb-nav lb-next hidden" id="lb-next" data-tip="Следующий файл (→)">›</button>
+    <div id="lb-trash-banner" class="lb-trash-banner hidden">🗑 ФАЙЛ УЙДЁТ В КОРЗИНУ</div>
     <div id="lb-content" class="lb-content"></div>
     <div class="lb-footer">
       <div id="lb-badges" class="lb-badges hidden"></div>
@@ -585,89 +586,179 @@
       <div class="card-head" style="margin-bottom:10px;">
         <div>
           <h3>📖 Как пользоваться Media Organizer v2</h3>
-          <p class="muted small" style="margin:3px 0 0;">Безопасный разбор семейных фото и видео за 4 понятных шага. Оригиналы не удаляются безвозвратно.</p>
+          <p class="muted small" style="margin:3px 0 0;">Подробное руководство по безопасному разбору семейных фото и видео за 4 шага. Оригиналы не удаляются безвозвратно.</p>
         </div>
         <button type="button" class="btn secondary sm" id="guide-close" data-tip="Закрыть инструкцию (Esc)">✕</button>
       </div>
 
+      <div class="guide-section-title">Общая схема работы</div>
       <div class="guide-diagram" aria-label="Схема работы программы">
-        <svg viewBox="0 0 760 112" width="100%" role="img">
+        <svg viewBox="0 0 760 116" width="100%" role="img">
           <defs>
             <marker id="g-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor" opacity="0.55"></path>
             </marker>
           </defs>
           <g fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.5">
-            <line x1="142" y1="54" x2="176" y2="54" marker-end="url(#g-arrow)"></line>
-            <line x1="316" y1="54" x2="350" y2="54" marker-end="url(#g-arrow)"></line>
-            <line x1="490" y1="54" x2="524" y2="54" marker-end="url(#g-arrow)"></line>
+            <line x1="146" y1="58" x2="176" y2="58" marker-end="url(#g-arrow)"></line>
+            <line x1="320" y1="58" x2="350" y2="58" marker-end="url(#g-arrow)"></line>
+            <line x1="494" y1="58" x2="524" y2="58" marker-end="url(#g-arrow)"></line>
           </g>
-          <rect x="6" y="16" width="136" height="76" rx="12" class="gd-box gd-blue"></rect>
-          <text x="74" y="45" text-anchor="middle" class="gd-title">1. Входящие</text>
-          <text x="74" y="65" text-anchor="middle" class="gd-sub">Скан только читает</text>
-          <text x="74" y="80" text-anchor="middle" class="gd-sub">файлы на диске</text>
+          <rect x="6" y="16" width="140" height="84" rx="12" class="gd-box gd-blue"></rect>
+          <text x="76" y="42" text-anchor="middle" class="gd-title">1. Входящие</text>
+          <text x="76" y="61" text-anchor="middle" class="gd-sub">Скан только читает</text>
+          <text x="76" y="76" text-anchor="middle" class="gd-sub">фото и видео на диске</text>
+          <text x="76" y="90" text-anchor="middle" class="gd-sub">и сверяет с архивом</text>
 
-          <rect x="180" y="16" width="136" height="76" rx="12" class="gd-box gd-amber"></rect>
-          <text x="248" y="45" text-anchor="middle" class="gd-title">2. Разбор</text>
-          <text x="248" y="65" text-anchor="middle" class="gd-sub">Серии · брак · даты</text>
-          <text x="248" y="80" text-anchor="middle" class="gd-sub">склейка видео</text>
+          <rect x="180" y="16" width="140" height="84" rx="12" class="gd-box gd-amber"></rect>
+          <text x="250" y="42" text-anchor="middle" class="gd-title">2. Разбор</text>
+          <text x="250" y="61" text-anchor="middle" class="gd-sub">Серии · брак · без даты</text>
+          <text x="250" y="76" text-anchor="middle" class="gd-sub">автоудаление дублей</text>
+          <text x="250" y="90" text-anchor="middle" class="gd-sub">склейка видео</text>
 
-          <rect x="354" y="16" width="136" height="76" rx="12" class="gd-box gd-accent"></rect>
-          <text x="422" y="45" text-anchor="middle" class="gd-title">3. Папки и план</text>
-          <text x="422" y="65" text-anchor="middle" class="gd-sub">Возраст детей /</text>
-          <text x="422" y="80" text-anchor="middle" class="gd-sub">эскизы до переноса</text>
+          <rect x="354" y="16" width="140" height="84" rx="12" class="gd-box gd-accent"></rect>
+          <text x="424" y="42" text-anchor="middle" class="gd-title">3. Папки и план</text>
+          <text x="424" y="61" text-anchor="middle" class="gd-sub">Возраст детей / события</text>
+          <text x="424" y="76" text-anchor="middle" class="gd-sub">суффиксы по диапазону</text>
+          <text x="424" y="90" text-anchor="middle" class="gd-sub">эскизы до переноса</text>
 
-          <rect x="528" y="10" width="226" height="40" rx="10" class="gd-box gd-green"></rect>
-          <text x="641" y="34" text-anchor="middle" class="gd-title">4а. Архив (5-летка/Год/YYYY-MM)</text>
+          <rect x="528" y="10" width="226" height="44" rx="10" class="gd-box gd-green"></rect>
+          <text x="641" y="30" text-anchor="middle" class="gd-title">4а. Архив</text>
+          <text x="641" y="45" text-anchor="middle" class="gd-sub">5-летка \ Год \ YYYY-MM Название</text>
 
-          <rect x="528" y="60" width="226" height="40" rx="10" class="gd-box gd-red"></rect>
-          <text x="641" y="84" text-anchor="middle" class="gd-title">4б. Корзина (можно откатить)</text>
+          <rect x="528" y="62" width="226" height="44" rx="10" class="gd-box gd-red"></rect>
+          <text x="641" y="82" text-anchor="middle" class="gd-title">4б. _Корзина\&lt;run_id&gt;\</text>
+          <text x="641" y="97" text-anchor="middle" class="gd-sub">полный откат в один клик</text>
         </svg>
       </div>
 
+      <div class="guide-section-title">Пошаговая инструкция</div>
       <div class="guide-steps">
         <div class="guide-step">
           <div class="guide-step-num">1</div>
           <div>
-            <strong>Укажите 3 папки и нажмите «Сканировать»</strong>
-            <p class="muted small">Во время сканирования программа <em>ничего не двигает и не удаляет</em>: она ищет дубли с архивом, оценивает резкость/лица/глаза, группирует серии и похожие видео за 1 час. Часовой пояс нужен только для редких файлов без метки пояса.</p>
+            <strong>Старт: 3 папки и запуск сканирования</strong>
+            <p class="muted small">Укажите непересекающиеся папки <em>Входящие</em>, <em>Архив</em> и <em>Корзина</em>. Выберите режим автоотбора: <em>Осторожный</em> (минимум удалений), <em>Сбалансированный</em> (рекомендуется) или <em>Агрессивный</em> (явный брак в сериях сразу уходит в автоудаление). Во время сканирования программа <strong>ничего не меняет на диске</strong>. В блоке «Дополнительные настройки» при необходимости можно сменить домашний часовой пояс — он нужен только для редких файлов без собственного пояса съёмки.</p>
           </div>
         </div>
         <div class="guide-step">
           <div class="guide-step-num">2</div>
           <div>
-            <strong>Разберите вкладки на шаге «Разбор»</strong>
-            <p class="muted small">В <em>«Сериях»</em> нажмите <kbd>Z</kbd>, чтобы приблизить 2 фото синхронно по глазам. В <em>«Неудачных»</em> и <em>«Автоудалении»</em> можно вернуть любой нужный кадр. В <em>«Склейке видео»</em> объединяйте клипы одной темы, меняйте порядок кнопками <kbd>◀</kbd>/<kbd>▶</kbd> и задавайте название.</p>
+            <strong>Разбор: 5 вкладок проверки</strong>
+            <p class="muted small">В <em>«Сериях и дублях»</em> нажмите <kbd>Z</kbd>, чтобы открыть синхронный зум 2 фото по глазам — масштаб и фокус на лицах сохраняются для следующих серий. Можно оставить всю серию (<kbd>A</kbd>) или удалить её (<kbd>Del</kbd>). В <em>«Неудачных»</em>, <em>«Без даты»</em> (есть подсказка даты соседнего кадра) и <em>«Автоудалении»</em> любой файл легко вернуть в архив. В <em>«Склейке видео»</em> проверяйте автогруппы за 1 час, меняйте порядок <kbd>◀</kbd>/<kbd>▶</kbd>, включайте/исключайте клипы, выводите клип отдельным видео (<code>↗</code>) или отправляйте в корзину (<code>🗑</code>) прямо из списка или плеера. В подвале можно собрать свою группу или добавить видео в существующую (галочка покажет даже удалённые ролики).</p>
           </div>
         </div>
         <div class="guide-step">
           <div class="guide-step-num">3</div>
           <div>
-            <strong>Проверьте названия папок и эскизы</strong>
-            <p class="muted small">В <em>«Папках по месяцам»</em> выберите существующую папку или подставьте предложенное название — в том числе возраст детей по дате съёмки (<em>Жене</em> / <em>Еве</em>). Во вкладке <em>«Все файлы перед переносом»</em> можно отметить несколько файлов галочками и одним кликом отправить их в корзину.</p>
+            <strong>Папки, названия и проверка эскизов</strong>
+            <p class="muted small">Во вкладке <em>«Папки по месяцам»</em> выберите существующую папку архива или введите новое название события. В один клик можно подставить предложенное название — в том числе <strong>возраст детей</strong> (<em>Жене / Еве</em>) на дату съёмки. Если внутри месяца была поездка, включите галочку <em>«Суффикс к файлам по диапазону»</em> — задайте текст и диапазон по номеру счётчика (<code>с № … по № …</code>) или по дате съёмки (включая <em>«до конца»</em>). Во вкладке <em>«Все файлы перед переносом»</em> регулируйте размер эскизов (<code>S</code>–<code>2XL</code>), выделяйте файлы галочками (<code>Shift+клик</code> — диапазон), отправляйте в корзину на месте без прыжков списка и листайте фото/видео клавишами <kbd>←</kbd>/<kbd>→</kbd>.</p>
           </div>
         </div>
         <div class="guide-step">
           <div class="guide-step-num">4</div>
           <div>
-            <strong>Примените изменения и проверьте «Историю»</strong>
-            <p class="muted small">Лишние кадры и исходники склеенных видео уходят только в <code>_Корзина/&lt;run_id&gt;/</code>. Пока корзина не очищена, любой запуск можно полностью откатить кнопкой <em>«↩ Откатить»</em>. В таблице видно, сколько фото и видео куда перенесено.</p>
+            <strong>Применение изменений и История</strong>
+            <p class="muted small">После нажатия <em>«▶ Применить изменения»</em> файлы переносятся и переименовываются по плану, утверждённые видео склеиваются с сохранением даты и часового пояса первого клипа. При переносе между разными дисками проверяется контрольная сумма <strong>SHA-256</strong>. Лишние файлы и исходники склеенных видео уходят только в <code>_Корзина\&lt;run_id&gt;\</code>. В разделе <em>«История и корзина»</em> видно, сколько фото и видео куда ушло, и любой запуск можно откатить кнопкой <em>«↩ Откатить»</em>, пока корзина не очищена вручную.</p>
           </div>
         </div>
       </div>
 
-      <div class="guide-hotkeys">
-        <div class="small muted" style="margin-bottom:6px;"><strong>Полезные клавиши при разборе:</strong></div>
-        <div class="guide-hk-grid">
-          <span><kbd>Z</kbd> зум-сравнение 2 фото</span>
-          <span><kbd>1</kbd>–<kbd>9</kbd> выбрать лучший кадр</span>
-          <span><kbd>A</kbd> оставить всю серию</span>
-          <span><kbd>Del</kbd> удалить всю серию</span>
-          <span><kbd>Space</kbd> оставить / в корзину</span>
-          <span><kbd>←</kbd> / <kbd>→</kbd> листать серии/фото</span>
-          <span><kbd>F</kbd> открыть фото крупно</span>
-          <span><kbd>Esc</kbd> закрыть окно</span>
+      <div class="guide-section-title">Пример структуры архива и суффиксов по диапазону</div>
+      <div class="guide-diagram" aria-label="Пример структуры архива и суффиксов по диапазону">
+        <svg viewBox="0 0 760 154" width="100%" role="img">
+          <rect x="10" y="10" width="218" height="34" rx="8" class="gd-box gd-blue"></rect>
+          <text x="119" y="31" text-anchor="middle" class="gd-title">📁 2025-2029 \ 2025 \</text>
+
+          <line x1="36" y1="44" x2="36" y2="62" stroke="currentColor" stroke-width="1.4" opacity="0.45"></line>
+          <line x1="36" y1="62" x2="54" y2="62" stroke="currentColor" stroke-width="1.4" opacity="0.45"></line>
+          <rect x="54" y="47" width="320" height="32" rx="8" class="gd-box gd-accent"></rect>
+          <text x="214" y="67" text-anchor="middle" class="gd-title">📂 2025-05 Жене 12 лет, Еве 6 лет</text>
+
+          <g fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.45">
+            <line x1="84" y1="79" x2="84" y2="132"></line>
+            <line x1="84" y1="98" x2="108" y2="98"></line>
+            <line x1="84" y1="132" x2="108" y2="132"></line>
+            <line x1="404" y1="63" x2="430" y2="63"></line>
+            <line x1="430" y1="63" x2="430" y2="132"></line>
+            <line x1="430" y1="98" x2="452" y2="98"></line>
+            <line x1="430" y1="132" x2="452" y2="132"></line>
+          </g>
+
+          <rect x="108" y="84" width="296" height="28" rx="7" class="gd-box gd-green"></rect>
+          <text x="120" y="102" class="gd-mono">001 2025-05-01 10.15.jpg</text>
+
+          <rect x="108" y="118" width="296" height="28" rx="7" class="gd-box gd-amber"></rect>
+          <text x="120" y="136" class="gd-mono">025 2025-05-09 14.20 Омск.jpg</text>
+
+          <rect x="452" y="84" width="298" height="28" rx="7" class="gd-box gd-blue"></rect>
+          <text x="464" y="102" class="gd-mono">040 2025-05-23 09.42 Утренник.mp4</text>
+
+          <rect x="452" y="118" width="298" height="28" rx="7" class="gd-box gd-red"></rect>
+          <text x="464" y="136" class="gd-sub">Исходники склейки и дубли → _Корзина</text>
+
+          <text x="452" y="31" class="gd-sub">Обычный файл → имя по дате и номеру NNN</text>
+          <text x="452" y="47" class="gd-sub">Суффикс «Омск» добавлен только с №025 (или по дате)</text>
+          <text x="452" y="67" class="gd-sub">Склейка хранит время и пояс первого клипа</text>
+        </svg>
+      </div>
+
+      <div class="guide-section-title">Значки и цвета в интерфейсе</div>
+      <div class="guide-legend">
+        <div class="guide-legend-item">
+          <span class="guide-pill keep">В архив</span>
+          <span class="muted small">Файл попадёт в выбранную папку архива и получит имя <code>NNN Дата Время</code>.</span>
         </div>
+        <div class="guide-legend-item">
+          <span class="guide-pill trash">🗑 В корзину</span>
+          <span class="muted small">Карточка сильно затенена, а при открытии крупно появляется красный баннер сверху. Можно откатить.</span>
+        </div>
+        <div class="guide-legend-item">
+          <span class="guide-pill concat">🎬 ВИДЕО / СКЛЕЙКА</span>
+          <span class="muted small">Видео отмечено длительностью; склейка объединяет несколько клипов в один ролик.</span>
+        </div>
+        <div class="guide-legend-item">
+          <span class="guide-pill tz">🌍 UTC+06:00 (-2ч)</span>
+          <span class="muted small">Снято в другом часовом поясе — в имени файла сохраняется <strong>местное время съёмки</strong>.</span>
+        </div>
+        <div class="guide-legend-item">
+          <span class="guide-pill series">◈ Из серии</span>
+          <span class="muted small">Кадр прошёл отбор в «Сериях и дублях» (вручную или автовыбором программы).</span>
+        </div>
+      </div>
+
+      <div class="guide-hotkeys">
+        <div class="small muted" style="margin-bottom:8px;"><strong>Горячие клавиши</strong></div>
+        <div class="guide-hk-groups">
+          <div>
+            <div class="guide-hk-title">Серии и сравнение 2 фото</div>
+            <div class="guide-hk-grid">
+              <span><kbd>Z</kbd> зум-сравнение 2 фото</span>
+              <span><kbd>1</kbd>–<kbd>9</kbd> выбрать лучший кадр</span>
+              <span><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>9</kbd> вкл/выкл один кадр</span>
+              <span><kbd>A</kbd> оставить всю серию</span>
+              <span><kbd>Del</kbd> удалить всю серию</span>
+              <span><kbd>B</kbd> оставить оба (в сравнении)</span>
+              <span><kbd>X</kbd> удалить правое и след.</span>
+              <span><kbd>Enter</kbd> / <kbd>→</kbd> принять и дальше</span>
+            </div>
+          </div>
+          <div>
+            <div class="guide-hk-title">Просмотр фото / видео и выбор</div>
+            <div class="guide-hk-grid">
+              <span><kbd>F</kbd> открыть крупно</span>
+              <span><kbd>←</kbd> / <kbd>→</kbd> листать все файлы</span>
+              <span><kbd>Space</kbd> оставить / в корзину</span>
+              <span><kbd>Shift</kbd>+клик выделить диапазон</span>
+              <span><kbd>0</kbd> масштаб 1× (в сравнении)</span>
+              <span><kbd>Esc</kbd> закрыть окно</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="guide-safety">
+        <div><strong>Безопасность:</strong> скан ничего не двигает · оригиналы не затираются · база и превью хранятся локально на SSD · масштаб сравнения, тема, вкладка и размер эскизов запоминаются автоматически.</div>
       </div>
 
       <div class="actions-row" style="justify-content:flex-end; margin-top:14px;">
