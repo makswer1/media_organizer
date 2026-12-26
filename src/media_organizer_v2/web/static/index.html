@@ -551,7 +551,8 @@
         </div>
         <div class="cmp-pane-foot">
           <button type="button" class="btn success sm" id="cmp-pick-b" data-tip="Оставить только правое фото, остальные в серии отправить в корзину (2 или R)">👑 Оставить правое (2)</button>
-          <button type="button" class="btn danger sm" id="cmp-trash-b-next" data-tip="Отправить правое фото в корзину и сразу показать следующий кадр серии (X)">🗑 Удалить правое и след. (X)</button>
+          <button type="button" class="btn secondary sm" id="cmp-toggle-b" data-tip="Переключить статус (оставить / в корзину) только для правого фото — удобно для отбора 3 и более кадров (Space)">Вкл/выкл</button>
+          <button type="button" class="btn danger sm" id="cmp-trash-b-next" data-tip="Отправить правое фото в корзину и сразу показать следующий кадр серии (X)">🗑 Удалить и след. (X)</button>
         </div>
       </div>
     </div>
@@ -559,13 +560,14 @@
     <div class="cmp-bottombar">
       <div class="cmp-filmstrip" id="cmp-filmstrip"></div>
       <div class="cmp-mid-actions">
-        <button type="button" class="btn secondary sm" id="cmp-keep-both" data-tip="Оставить оба сравниваемых фото A и B в архиве (B)">Оставить оба (B)</button>
-        <button type="button" class="btn success sm" id="cmp-keep-series" data-tip="Оставить ВСЕ кадры текущей серии в архиве и перейти к следующей серии (A)">✓ Оставить всю серию (A)</button>
-        <button type="button" class="btn danger sm" id="cmp-trash-series" data-tip="Отправить ВСЕ кадры текущей серии в корзину и перейти к следующей серии (Del)">🗑 Удалить всю серию (Del)</button>
+        <button type="button" class="btn secondary sm" id="cmp-keep-both" data-tip="Оставить оба текущих фото A и B в архиве, не трогая уже отмеченные кадры (B)">✓ Оставить A и B (B)</button>
+        <button type="button" class="btn secondary sm" id="cmp-next-b" data-tip="Показать следующий кадр серии в правой панели B, чтобы отобрать нужное из 3+ фото (])">След. кадр (]) →</button>
+        <button type="button" class="btn success sm" id="cmp-keep-series" data-tip="Оставить ВСЕ кадры текущей серии в архиве и перейти к следующей серии (A)">✓ Всю серию (A)</button>
+        <button type="button" class="btn danger sm" id="cmp-trash-series" data-tip="Отправить ВСЕ кадры текущей серии в корзину и перейти к следующей серии (Del)">🗑 Удалить серию (Del)</button>
         <button type="button" class="btn primary sm" id="cmp-next-series" data-tip="Подтвердить текущий выбор в серии и перейти к следующей серии (Enter)">Принять серию → (Enter)</button>
       </div>
     </div>
-    <div class="cmp-hint">Перетащите любое фото — оба сдвинутся синхронно · Колесо мыши — зум · Двойной клик — сброс на глаза · В ленте: клик → правое (B), Shift+клик → левое (A)</div>
+    <div class="cmp-hint">Перетащите фото — оба сдвинутся синхронно · Колесо — зум · Двойной клик — сброс на глаза · Для отбора 3+ фото: листайте <code>]</code>/<code>[</code> и нажимайте <kbd>Space</kbd> («Вкл/выкл») или кликайте по ✓/🗑 на ленте</div>
   </div>
 
   <!-- Confirm Modal -->

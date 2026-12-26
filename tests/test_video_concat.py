@@ -418,3 +418,67 @@ def test_concat_preserves_local_qt_tz_tag_and_60fps(tmp_path: Path) -> None:
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, check=False,
     )
     assert "2025-04-19T19:40:28+0600" in info.stderr
+
+
+def test_manual_concat_group_with_single_clip_and_append(env_cfg: AppConfig) -> None:
+    db = StateDB(env_cfg.db_path())
+    try:
+        sid = "s_single_manual"
+        in_dir = env_cfg.sources[0]
+        v1 = in_dir / "v1.mp4"
+        v2 = in_dir / "v2.mp4"
+        v1.write_bytes(b"v1")
+        v2.write_bytes(b"v2")
+        db.save_session(
+            sid,
+            "2025-05-01T10:00:00",
+            {"counts": {}},
+            [
+                {
+                    "path": str(v1),
+                    "source_root": str(in_dir),
+                    "is_video": 1,
+                    "size": 2,
+                    "width": 1920,
+                    "height": 1080,
+                    "duration_sec": 5.0,
+                    "date_iso": "2025-05-01T10:00:00+08:00",
+                    "date_source": "video:creation_time",
+                    "bucket": "keep",
+                    "group_id": None,
+                    "default_action": "keep",
+                },
+                {
+                    "path": str(v2),
+                    "source_root": str(in_dir),
+                    "is_video": 1,
+                    "size": 2,
+                    "width": 1920,
+                    "height": 1080,
+                    "duration_sec": 6.0,
+                    "date_iso": "2025-05-01T10:01:00+08:00",
+                    "date_source": "video:creation_time",
+                    "bucket": "keep",
+                    "group_id": None,
+                    "default_action": "keep",
+                },
+            ],
+        )
+        items, _ = db.list_session_items(sid)
+        id1, id2 = int(items[0]["item_id"]), int(items[1]["item_id"])
+        g = db.create_manual_concat_group(sid, [id1], title="Прогулка")
+        assert len(g["clips"]) == 1
+        assert g["approved"] is False
+
+        g2 = db.update_concat_group(sid, g["group_id"], add_item_ids=[id2])
+        assert len(g2["clips"]) == 2
+        assert g2["approved"] is True
+
+        db.set_month_target(sid, "2025-05", None, "Жене 12 лет, Еве 6 лет")
+        from media_organizer_v2.core.executor import build_apply_plan
+
+        _ops, concats, _trash = build_apply_plan(sid, env_cfg, db, "run_test_title")
+        assert len(concats) == 1
+        assert concats[0].dst.name == "001 2025-05-01 10.00 Жене 12 лет, Еве 6 лет Прогулка.mp4"
+    finally:
+        db.close()

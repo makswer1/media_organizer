@@ -1048,7 +1048,7 @@
     stage.innerHTML = g.files
       .map((f, idx) => {
         const isKeep = f.effective_action === 'keep';
-        const imgSrc = thumbUrl(f.path, f.is_video);
+        const imgSrc = thumbUrl(f.path, f.is_video, 1080);
         const badges = [];
         if (f.width && f.height) badges.push(`<span class="m-badge">${f.width}×${f.height}</span>`);
         badges.push(`<span class="m-badge">${fmtBytes(f.size)}</span>`);
@@ -1219,7 +1219,7 @@
         const isKeep = it.effective_action === 'keep';
         const thumbHtml = isBrokenItem(it)
           ? brokenStubHtml('Повреждён')
-          : `<img class="tile-img" loading="lazy" src="${thumbUrl(it.path, it.is_video)}" onerror="window.__mo2ThumbErr(this)" alt="">`;
+          : `<img class="tile-img" loading="lazy" src="${thumbUrl(it.path, it.is_video, 720)}" onerror="window.__mo2ThumbErr(this)" alt="">`;
         return `
           <div class="grid-tile ${isKeep ? 'keep' : 'trash'} ${it.is_video ? 'is-video' : ''} ${it.tz_differs ? 'tz-diff' : ''}" data-idx="${i}" data-item-id="${it.item_id}">
             <div class="tile-img-wrap">
@@ -1542,7 +1542,7 @@
       listEl.innerHTML = '<div class="empty-state">Подходящих групп видео (в течение 1 часа, одна тема и ориентация) не найдено. Можно собрать группу вручную ниже.</div>';
     } else {
       listEl.innerHTML = groups
-        .map((g) => {
+        .map((g, gi) => {
           const canApprove = g.included_count >= 2;
           const addOpts = unassigned.length
             ? `<option value="">+ Добавить видео в эту группу...</option>` +
@@ -1555,7 +1555,7 @@
               return `
                 <div class="concat-clip ${c.included ? '' : 'excluded'}" data-item-id="${c.item_id}">
                   <div class="concat-clip-thumb-wrap" data-play="${esc(c.path)}">
-                    <img class="concat-clip-thumb" loading="lazy" src="${thumbUrl(c.path, true)}" onerror="window.__mo2ThumbErr(this)" alt="">
+                    <img class="concat-clip-thumb" loading="lazy" src="${thumbUrl(c.path, true, 720)}" onerror="window.__mo2ThumbErr(this)" alt="">
                     ${videoOverlayHtml(true, c.duration_sec)}
                   </div>
                   <div class="concat-clip-body">
@@ -1581,6 +1581,7 @@
             <div class="concat-card ${g.approved && canApprove ? 'approved' : ''}" data-gid="${esc(g.group_id)}">
               <div class="concat-card-head">
                 <div class="concat-meta">
+                  <span class="concat-num-badge">Группа #${gi + 1}</span>
                   ${oriBadge(g.orientation)}
                   <strong>${fmtDtShort(g.start_iso)}</strong>
                   <span class="m-badge">${g.included_count} из ${g.clips.length} кл. · ${fmtDur(g.total_duration)}</span>
@@ -1759,19 +1760,20 @@
     const targetSel = $('concat-target-group');
     const addToGroupBtn = $('btn-concat-add-to-group');
     if (targetSel && addToGroupBtn) {
-      if (groups.length) {
-        const prevVal = targetSel.value;
-        targetSel.innerHTML = groups.map((g, gi) => {
-          const lbl = g.title ? g.title : `Группа #${gi + 1} (${fmtDtShort(g.start_iso)})`;
-          return `<option value="${esc(g.group_id)}">→ ${esc(lbl)}</option>`;
-        }).join('');
-        if (prevVal && groups.some((g) => g.group_id === prevVal)) targetSel.value = prevVal;
-        targetSel.classList.remove('hidden');
-        addToGroupBtn.classList.remove('hidden');
+      const prevVal = targetSel.value;
+      const newOpt = '<option value="__new__">✨ + Новая группа</option>';
+      const groupOpts = groups.map((g, gi) => {
+        const lbl = g.title ? `Группа #${gi + 1} · ${g.title}` : `Группа #${gi + 1} (${fmtDtShort(g.start_iso)})`;
+        return `<option value="${esc(g.group_id)}">→ ${esc(lbl)}</option>`;
+      }).join('');
+      targetSel.innerHTML = newOpt + groupOpts;
+      if (prevVal && (prevVal === '__new__' || groups.some((g) => g.group_id === prevVal))) {
+        targetSel.value = prevVal;
       } else {
-        targetSel.classList.add('hidden');
-        addToGroupBtn.classList.add('hidden');
+        targetSel.value = groups.length ? groups[0].group_id : '__new__';
       }
+      targetSel.classList.remove('hidden');
+      addToGroupBtn.classList.remove('hidden');
     }
 
     const uGrid = $('concat-unassigned-grid');
@@ -1792,7 +1794,7 @@
             <div class="grid-tile v-pick-tile is-video ${picked ? 'picked' : ''} ${isTrashed ? 'is-trashed' : ''}" data-vid="${v.item_id}">
               <input type="checkbox" class="v-pick-cb" ${picked ? 'checked' : ''} data-vcb="${v.item_id}">
               <div class="tile-img-wrap" data-tip="Нажмите, чтобы посмотреть видео">
-                <img class="tile-img" loading="lazy" src="${thumbUrl(v.path, true)}" alt="">
+                <img class="tile-img" loading="lazy" src="${thumbUrl(v.path, true, 720)}" alt="">
                 ${videoOverlayHtml(true, v.duration_sec)}
                 ${isTrashed ? '<span class="v-trash-pill">🗑 в корзине</span>' : ''}
               </div>
@@ -1853,13 +1855,13 @@
   function updateManualConcatBtn() {
     const n = state.manualVideoPick.size;
     const btn = $('btn-concat-create-manual');
-    btn.disabled = n < 2;
+    btn.disabled = n < 1;
     btn.textContent = `🎬 Собрать выбранные (${n})`;
     const addBtn = $('btn-concat-add-to-group');
     const targetSel = $('concat-target-group');
     if (addBtn && targetSel) {
       addBtn.disabled = n < 1 || !targetSel.value;
-      addBtn.textContent = `+ В группу (${n})`;
+      addBtn.textContent = targetSel.value === '__new__' ? `+ В новую группу (${n})` : `+ В группу (${n})`;
     }
   }
 
@@ -2962,14 +2964,23 @@
     strip.innerHTML = g.files
       .map((f, i) => {
         const slot = i === state.cmpIdxA ? 'A' : i === state.cmpIdxB ? 'B' : '';
+        const isKeep = f.effective_action === 'keep';
         return `
-          <div class="cmp-thumb ${f.effective_action === 'keep' ? 'keep' : 'trash'}" data-cidx="${i}" title="Клик → B, Shift+клик → A">
-            <img src="${thumbUrl(f.path, f.is_video)}" alt="">
+          <div class="cmp-thumb ${isKeep ? 'keep' : 'trash'}" data-cidx="${i}" title="Клик → B, Shift+клик → A">
+            <img src="${thumbUrl(f.path, f.is_video, 320)}" alt="">
             ${slot ? `<span class="cmp-slot">${slot}</span>` : ''}
+            <button type="button" class="cmp-strip-status ${isKeep ? 'keep' : 'trash'}" data-strip-toggle="${i}" title="${isKeep ? 'Остаётся в архиве (клик — убрать в корзину)' : 'В корзину (клик — оставить в архиве)'}">${isKeep ? '✓' : '🗑'}</button>
           </div>
         `;
       })
       .join('');
+    strip.querySelectorAll('[data-strip-toggle]').forEach((btn) => {
+      btn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        await toggleSeriesItem(Number(btn.dataset.stripToggle));
+        renderCompare();
+      });
+    });
     strip.querySelectorAll('.cmp-thumb').forEach((el) => {
       el.addEventListener('click', (ev) => {
         const i = Number(el.dataset.cidx);
@@ -3102,6 +3113,24 @@
       await pickSeriesWinner(state.cmpIdxB);
       renderCompare();
     });
+    if ($('cmp-toggle-b')) {
+      $('cmp-toggle-b').addEventListener('click', async () => {
+        await toggleSeriesItem(state.cmpIdxB);
+        renderCompare();
+      });
+    }
+    if ($('cmp-next-b')) {
+      $('cmp-next-b').addEventListener('click', () => {
+        const g = state.seriesGroups[state.seriesIndex];
+        if (!g || g.files.length < 2) return;
+        let nextB = (state.cmpIdxB + 1) % g.files.length;
+        if (nextB === state.cmpIdxA && g.files.length > 2) {
+          nextB = (nextB + 1) % g.files.length;
+        }
+        state.cmpIdxB = nextB;
+        renderCompare();
+      });
+    }
     $('cmp-keep-both').addEventListener('click', async () => {
       const g = state.seriesGroups[state.seriesIndex];
       if (!g) return;
@@ -3339,6 +3368,18 @@
         const targetGid = $('concat-target-group').value;
         if (!state.session || !targetGid || state.manualVideoPick.size < 1) return;
         const ids = Array.from(state.manualVideoPick);
+        if (targetGid === '__new__') {
+          const title = $('concat-manual-title').value.trim();
+          await api(`/api/session/${state.session.session_id}/concat/groups`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ item_ids: ids, title }),
+          });
+          $('concat-manual-title').value = '';
+          toast(ids.length >= 2 ? 'Новая группа создана и утверждена' : 'Новая группа создана — добавьте ещё хотя бы 1 видео');
+          await loadConcat(true);
+          return;
+        }
         await api(
           `/api/session/${state.session.session_id}/concat/groups/${encodeURIComponent(targetGid)}`,
           {
@@ -3352,15 +3393,16 @@
       });
     }
     $('btn-concat-create-manual').addEventListener('click', async () => {
-      if (!state.session || state.manualVideoPick.size < 2) return;
+      if (!state.session || state.manualVideoPick.size < 1) return;
+      const ids = Array.from(state.manualVideoPick);
       const title = $('concat-manual-title').value.trim();
       await api(`/api/session/${state.session.session_id}/concat/groups`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ item_ids: Array.from(state.manualVideoPick), title }),
+        body: JSON.stringify({ item_ids: ids, title }),
       });
       $('concat-manual-title').value = '';
-      toast('Группа видео создана и утверждена');
+      toast(ids.length >= 2 ? 'Группа видео создана и утверждена' : 'Новая группа создана — добавьте ещё хотя бы 1 видео');
       await loadConcat(true);
     });
 
@@ -3671,6 +3713,8 @@
         else if (k === '2' || k === 'r') { ev.preventDefault(); $('cmp-pick-b').click(); }
         else if (k === 'x') { ev.preventDefault(); $('cmp-trash-b-next').click(); }
         else if (k === 'b') { ev.preventDefault(); $('cmp-keep-both').click(); }
+        else if (k === 'q') { ev.preventDefault(); $('cmp-toggle-a').click(); }
+        else if (ev.key === ' ') { ev.preventDefault(); if ($('cmp-toggle-b')) $('cmp-toggle-b').click(); }
         else if (k === 'a') { ev.preventDefault(); $('cmp-keep-series').click(); }
         else if (ev.key === '+' || ev.key === '=') { ev.preventDefault(); setCmpZoom(state.cmpZoom * 1.25); }
         else if (ev.key === '-') { ev.preventDefault(); setCmpZoom(state.cmpZoom / 1.25); }

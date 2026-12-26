@@ -367,7 +367,12 @@ def build_apply_plan(
             inc_clips = payload["inc_clips"]
             g_title = (payload.get("title") or "").strip()
             safe_title = sanitize_component(g_title) if g_title else ""
-            suffix = f" {safe_title}" if (safe_title and not file_event_name) else ""
+            suffix = (
+                f" {safe_title}"
+                if safe_title
+                and (not file_event_name or safe_title.casefold() != file_event_name.casefold())
+                else ""
+            )
             fname = format_archive_filename(
                 dt,
                 nnn=nnn,

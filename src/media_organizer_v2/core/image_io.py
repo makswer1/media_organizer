@@ -120,7 +120,7 @@ def make_thumbnail_bytes(
     *,
     max_size: int = 480,
     is_video: bool = False,
-    quality: int = 82,
+    quality: int = 90,
 ) -> bytes:
     """Генерирует JPEG-превью для фото, RAW или видео."""
     if is_video:

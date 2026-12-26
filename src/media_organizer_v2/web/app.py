@@ -758,8 +758,8 @@ def create_app(config_path: Path, *, enable_faces: bool = True) -> FastAPI:
             raise HTTPException(404, "Сессия не найдена")
         body = await request.json()
         item_ids = body.get("item_ids")
-        if not isinstance(item_ids, list) or len(item_ids) < 2:
-            raise HTTPException(400, "Нужно выбрать минимум 2 видео")
+        if not isinstance(item_ids, list) or len(item_ids) < 1:
+            raise HTTPException(400, "Нужно выбрать минимум 1 видео")
         try:
             group = db.create_manual_concat_group(
                 sid, [int(x) for x in item_ids], str(body.get("title") or "")

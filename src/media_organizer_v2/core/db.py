@@ -910,8 +910,8 @@ class StateDB:
         import hashlib
 
         unique_ids = list(dict.fromkeys(int(x) for x in item_ids))
-        if len(unique_ids) < 2:
-            raise ValueError("Нужно выбрать минимум 2 видео")
+        if len(unique_ids) < 1:
+            raise ValueError("Нужно выбрать минимум 1 видео")
         with self._lock:
             ph = ",".join("?" for _ in unique_ids)
             rows = self.conn.execute(
@@ -920,9 +920,10 @@ class StateDB:
                 f"ORDER BY date_epoch IS NULL, date_epoch, date_iso IS NULL, date_iso, path",
                 [session_id, *unique_ids],
             ).fetchall()
-            if len(rows) < 2:
-                raise ValueError("Найдено меньше 2 видео в сессии")
+            if len(rows) < 1:
+                raise ValueError("Видео не найдено в сессии")
             ordered_ids = [int(r["item_id"]) for r in rows]
+            is_approved = 1 if len(ordered_ids) >= 2 else 0
             # Удаляем эти клипы из старых групп, чтобы один файл не попал в 2 склейки
             oph = ",".join("?" for _ in ordered_ids)
             affected_gids = [
@@ -973,12 +974,12 @@ class StateDB:
                     session_id,
                     gid,
                     title.strip(),
-                    1,
+                    is_approved,
                     1,
                     "unknown",
                     None,
                     0.0,
-                    f"Ручная группа ({len(ordered_ids)} клипов)",
+                    f"Ручная группа ({len(ordered_ids)} кл.)",
                 ),
             )
             self.conn.executemany(
@@ -1078,6 +1079,18 @@ class StateDB:
                         (session_id, iid),
                     )
                     next_pos += 1
+                if approved is None:
+                    inc_cnt_row = self.conn.execute(
+                        "SELECT COUNT(*) AS c FROM concat_group_clips "
+                        "WHERE session_id=? AND group_id=? AND included=1",
+                        (session_id, group_id),
+                    ).fetchone()
+                    if inc_cnt_row and int(inc_cnt_row["c"]) >= 2:
+                        self.conn.execute(
+                            "UPDATE concat_groups SET approved=1 "
+                            "WHERE session_id=? AND group_id=? AND is_manual=1",
+                            (session_id, group_id),
+                        )
             self._recompute_concat_group_meta(session_id, group_id)
             self.conn.commit()
         return next(g for g in self.list_concat_groups(session_id) if g["group_id"] == group_id)
