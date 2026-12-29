@@ -5,9 +5,9 @@
 
 ## Назначение и границы репозитория
 
-- **Рабочий проект (v2):** `c:\Users\makswer\projects\media_organizer_v2` — полностью автономная пересборка сервиса со своим `.venv\` и `tools\` (`ffmpeg`, модели MediaPipe). Папка v1 (`media_organaizer`) удалена — не ссылайтесь на неё как на зависимость.
+- **Рабочий проект (v2):** `c:\Users\makswer\projects\media_organizer_v2` — полностью автономная пересборка сервиса со своим `.venv\` и `tools\` (`ffmpeg\ffmpeg.exe`, `exiftool\exiftool.exe`, модели MediaPipe в `models\`). Папка v1 (`media_organaizer`) удалена — не ссылайтесь на неё как на зависимость.
 - **Документация** хранится в каталоге `docs/`: `docs/AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/README.md`.
-- **Системный `exiftool`:** используется из `PATH` (например `C:\Tools\exiftool\exiftool-13.59_64\exiftool.exe`); `ffprobe` может отсутствовать — `core/dates.py` и `core/video_concat.py` автоматически работают через `ffmpeg -hide_banner -i`.
+- **Локальный `exiftool`:** находится в `tools\exiftool\exiftool.exe` (при отсутствии там также ищется в `PATH`); `ffprobe` может отсутствовать — `core/dates.py` и `core/video_concat.py` автоматически работают через `ffmpeg -hide_banner -i`. Папка `tools\` в `.gitignore` — ссылки и инструкция по скачиванию см. в [README.md](README.md).
 - **Реальные данные пользователя строго неприкосновенны:** при отладке, аудите и тестировании **запрещено** изменять, удалять, переименовывать или перемещать файлы из `sources`/`archive_root`/`trash_root` (`config.yaml`) и боевую БД `%LOCALAPPDATA%\media_organizer_v2\state.sqlite`. Для экспериментов и живых проверок UI/API создавайте изолированную временную песочницу.
 
 ## Быстрые команды (PowerShell, из корня `media_organizer_v2`)

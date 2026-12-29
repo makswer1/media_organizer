@@ -89,7 +89,7 @@
     autoTrashTotal: 0,
     autoTrashOffset: 0,
     // Folders apply preview
-    previewScope: 'keep',
+    previewScope: 'all',
     previewMedia: 'all',
     previewTzOnly: false,
     previewMonth: '',
@@ -774,7 +774,7 @@
     state.noDateOffset = Math.max(0, Number(saved.noDateOffset || 0));
     state.autoTrashOffset = Math.max(0, Number(saved.autoTrashOffset || 0));
     state.foldersTab = saved.foldersTab === 'preview' ? 'preview' : 'months';
-    state.previewScope = ['keep', 'all', 'trash'].includes(saved.previewScope) ? saved.previewScope : 'keep';
+    state.previewScope = ['keep', 'all', 'trash'].includes(saved.previewScope) ? saved.previewScope : 'all';
     state.previewMedia = ['all', 'photo', 'video'].includes(saved.previewMedia) ? saved.previewMedia : 'all';
     state.previewTzOnly = Boolean(saved.previewTzOnly);
     state.previewMonth = String(saved.previewMonth || '');
@@ -1555,6 +1555,7 @@
               return `
                 <div class="concat-clip ${c.included ? '' : 'excluded'}" data-item-id="${c.item_id}">
                   <div class="concat-clip-thumb-wrap" data-play="${esc(c.path)}">
+                    <input type="checkbox" class="concat-clip-cb" data-clip-pick="${c.item_id}" data-tip="Отметить видео для вывода в новую группу">
                     <img class="concat-clip-thumb" loading="lazy" src="${thumbUrl(c.path, true, 720)}" onerror="window.__mo2ThumbErr(this)" alt="">
                     ${videoOverlayHtml(true, c.duration_sec)}
                   </div>
@@ -1589,6 +1590,7 @@
                   <input type="text" class="concat-title-inp" data-group-title value="${esc(g.title || '')}" placeholder="Название склейки..." data-tip="Название для итогового склеенного видео (сохраняется автоматически)">
                 </div>
                 <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <button type="button" class="btn secondary sm hidden" data-split-new-group data-tip="Вывести отмеченные галочкой видео из этой группы в новую группу склейки">✨ В новую группу (0)</button>
                   <button type="button" class="btn sm ${g.approved && canApprove ? 'success' : 'primary'}" data-toggle-approve ${canApprove ? '' : 'disabled'} data-tip="${g.approved && canApprove ? 'Снять утверждение — клипы не будут склеены при переносе' : 'Утвердить склейку — при переносе клипы объединятся в одно видео'}">
                     ${g.approved && canApprove ? '✓ Утверждено' : 'Утвердить склейку'}
                   </button>
@@ -1611,6 +1613,40 @@
       listEl.querySelectorAll('.concat-card').forEach((card) => {
         const gid = card.dataset.gid;
         const g = groups.find((x) => x.group_id === gid);
+        const splitBtn = card.querySelector('[data-split-new-group]');
+        const syncClipPicks = () => {
+          const pickedIds = Array.from(card.querySelectorAll('.concat-clip-cb:checked')).map((cb) => Number(cb.dataset.clipPick));
+          if (splitBtn) {
+            splitBtn.classList.toggle('hidden', pickedIds.length === 0);
+            splitBtn.textContent = `✨ В новую группу (${pickedIds.length})`;
+          }
+          return pickedIds;
+        };
+        card.querySelectorAll('.concat-clip-cb').forEach((cb) => {
+          cb.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            const clipEl = cb.closest('.concat-clip');
+            if (clipEl) clipEl.classList.toggle('picked', cb.checked);
+            syncClipPicks();
+          });
+        });
+        if (splitBtn) {
+          splitBtn.addEventListener('click', async () => {
+            const ids = syncClipPicks();
+            if (!ids.length || !state.session) return;
+            await api(`/api/session/${state.session.session_id}/concat/groups`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ item_ids: ids, title: '' }),
+            });
+            toast(
+              ids.length >= 2
+                ? `Выведено в новую группу: ${ids.length} видео`
+                : 'Видео выведено в новую группу — можно добавить ещё клипы',
+            );
+            await loadConcat();
+          });
+        }
         card.querySelector('[data-toggle-approve]').addEventListener('click', async () => {
           await api(`/api/session/${state.session.session_id}/concat/groups/${encodeURIComponent(gid)}`, {
             method: 'PATCH',
@@ -2360,10 +2396,10 @@
         });
 
         const openMonthPreview = (mediaFilter = 'all') => {
-          state.previewScope = 'keep';
+          state.previewScope = 'all';
           state.previewMedia = mediaFilter;
           document.querySelectorAll('#preview-scope-pills .pill').forEach((p) => {
-            p.classList.toggle('active', p.dataset.pscope === 'keep');
+            p.classList.toggle('active', p.dataset.pscope === 'all');
           });
           document.querySelectorAll('#preview-media-pills .pill').forEach((p) => {
             p.classList.toggle('active', p.dataset.pmedia === mediaFilter);

@@ -26,8 +26,22 @@
 
 - Windows 10/11 (основная среда), Python 3.11+ (локальный `.venv\`).
 - `ffmpeg.exe` в `tools\ffmpeg\` (без `ffprobe.exe` — поддерживается автоматически).
-- Системный `exiftool.exe` в `PATH` (для fallback-чтения дат/часовых поясов и встроенных превью RAW).
+- `exiftool.exe` (вместе с `exiftool_files\`) в `tools\exiftool\` (или в системном `PATH`) — для fallback-чтения дат/часовых поясов и встроенных превью RAW.
 - Модели MediaPipe в `tools\models\` (`blaze_face_full_range.tflite`, `face_landmarker.task`).
+
+## Установка бинарников и моделей (после клонирования с GitHub)
+
+Папка `tools\` **не хранится в Git-репозитории** (она добавлена в `.gitignore` из-за размера бинарных файлов). После скачивания проекта с GitHub создайте внутри корня проекта структуру `tools\` и поместите туда следующие компоненты:
+
+1. **FFmpeg** → `tools\ffmpeg\ffmpeg.exe`
+   - Официальный сайт: https://ffmpeg.org/download.html
+   - Готовые сборки для Windows: https://www.gyan.dev/ffmpeg/builds/ (скачайте `ffmpeg-release-essentials.zip` и скопируйте `bin\ffmpeg.exe` в `tools\ffmpeg\ffmpeg.exe`; `ffprobe.exe` не обязателен).
+2. **ExifTool** → `tools\exiftool\exiftool.exe` (вместе с папкой `exiftool_files\`)
+   - Официальный сайт: https://exiftool.org/
+   - Скачайте *Windows Executable (64-bit)*, распакуйте архив в `tools\exiftool\` и переименуйте `exiftool(-k).exe` в `exiftool.exe`.
+3. **Модели MediaPipe для оценки лиц и глаз** → `tools\models\`
+   - [blaze_face_full_range.tflite](https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_full_range/float16/1/blaze_face_full_range.tflite) → `tools\models\blaze_face_full_range.tflite`
+   - [face_landmarker.task](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) → `tools\models\face_landmarker.task`
 
 ## Запуск
 

@@ -11,6 +11,10 @@ media_organizer_v2/
 ├── pyproject.toml                     # Зависимости, ruff, mypy --strict, pytest --basetemp=.pytest-tmp
 ├── config.example.yaml                # Пример минимальной конфигурации
 ├── config.yaml                        # Рабочий локальный конфиг (не коммитится)
+├── tools/                             # Локальные бинарники и модели (в .gitignore; см. docs/README.md)
+│   ├── ffmpeg/ffmpeg.exe              # FFmpeg (ffprobe не обязателен)
+│   ├── exiftool/exiftool.exe          # ExifTool + exiftool_files/
+│   └── models/                        # Модели MediaPipe (blaze_face_full_range.tflite, face_landmarker.task)
 ├── docs/
 │   ├── AGENTS.md                      # Операционный гайд для разработчиков и ИИ-агентов
 │   ├── ARCHITECTURE.md                # Этот документ

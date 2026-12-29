@@ -2195,7 +2195,26 @@ tbody tr:last-child td {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  transition: opacity 0.16s var(--ease), border-color 0.16s var(--ease);
+  transition: opacity 0.16s var(--ease), border-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
+}
+.concat-clip.picked {
+  border-width: 2.5px;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+.concat-clip-cb {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+  z-index: 4;
+  cursor: pointer;
+}
+.concat-clip .video-badge {
+  left: 34px;
 }
 .concat-clip.excluded {
   border-color: var(--border);
