@@ -1029,6 +1029,7 @@ def create_app(config_path: Path, *, enable_faces: bool = True) -> FastAPI:
         tz_only: bool = Query(False),
         month: str | None = Query(None),
         q: str | None = Query(None),
+        keep_visible_ids: str = Query(""),
         offset: int = Query(0, ge=0),
         limit: int = Query(120, ge=1, le=500),
     ) -> JSONResponse:
@@ -1193,6 +1194,26 @@ def create_app(config_path: Path, *, enable_faces: bool = True) -> FastAPI:
                     }
                 )
 
+            def _preview_sort_key(row: dict[str, Any]) -> tuple[bool, float, str, int, str]:
+                epoch = row.get("_sort_epoch")
+                if epoch is None:
+                    di = row.get("date_iso")
+                    if di:
+                        with contextlib.suppress(ValueError):
+                            dt_s = datetime.fromisoformat(str(di))
+                            if dt_s.tzinfo is None:
+                                dt_s = dt_s.replace(tzinfo=tz)
+                            epoch = dt_s.timestamp()
+                return (
+                    epoch is None,
+                    float(epoch) if epoch is not None else 0.0,
+                    str(row.get("src_name") or "").lower(),
+                    1 if row.get("is_companion") else 0,
+                    str(row.get("src") or "").lower(),
+                )
+
+            rows_built.sort(key=_preview_sort_key)
+
             cached_rows = rows_built
             cached_counts = {
                 "all": len(rows_built),
@@ -1212,8 +1233,20 @@ def create_app(config_path: Path, *, enable_faces: bool = True) -> FastAPI:
         counts = dict(cached_counts)
         months = cached_months
 
+        visible_id_set: set[int] = set()
+        if keep_visible_ids:
+            for part in keep_visible_ids.split(","):
+                part_s = part.strip()
+                if part_s.isdigit():
+                    visible_id_set.add(int(part_s))
+
         if scope == "keep":
-            filtered = [r for r in rows if r["op_type"] != "trash"]
+            filtered = [
+                r
+                for r in rows
+                if r["op_type"] != "trash"
+                or (r.get("item_id") is not None and int(r["item_id"]) in visible_id_set)
+            ]
         elif scope == "trash":
             filtered = [r for r in rows if r["op_type"] == "trash"]
         else:

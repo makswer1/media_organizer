@@ -89,7 +89,8 @@
     autoTrashTotal: 0,
     autoTrashOffset: 0,
     // Folders apply preview
-    previewScope: 'all',
+    previewScope: 'keep',
+    previewTouchedIds: new Set(),
     previewMedia: 'all',
     previewTzOnly: false,
     previewMonth: '',
@@ -357,6 +358,7 @@
     if (!state.session) return;
     try {
       const payload = {
+        uiVer: 3,
         session_id: state.session.session_id,
         view: state.view,
         reviewTab: state.reviewTab,
@@ -373,6 +375,7 @@
         previewMonth: state.previewMonth,
         previewQuery: state.previewQuery,
         previewOffset: state.previewOffset,
+        previewTouchedIds: Array.from(state.previewTouchedIds),
         manualVideoPick: Array.from(state.manualVideoPick),
         concatManualTitle: ($('concat-manual-title') && $('concat-manual-title').value) || '',
       };
@@ -774,7 +777,11 @@
     state.noDateOffset = Math.max(0, Number(saved.noDateOffset || 0));
     state.autoTrashOffset = Math.max(0, Number(saved.autoTrashOffset || 0));
     state.foldersTab = saved.foldersTab === 'preview' ? 'preview' : 'months';
-    state.previewScope = ['keep', 'all', 'trash'].includes(saved.previewScope) ? saved.previewScope : 'all';
+    const hasUiV3 = Number(saved.uiVer || 0) >= 3;
+    state.previewScope = (hasUiV3 && ['keep', 'all', 'trash'].includes(saved.previewScope)) ? saved.previewScope : 'keep';
+    state.previewTouchedIds = new Set(
+      Array.isArray(saved.previewTouchedIds) ? saved.previewTouchedIds.map((x) => Number(x)).filter(Number.isFinite) : [],
+    );
     state.previewMedia = ['all', 'photo', 'video'].includes(saved.previewMedia) ? saved.previewMedia : 'all';
     state.previewTzOnly = Boolean(saved.previewTzOnly);
     state.previewMonth = String(saved.previewMonth || '');
@@ -1997,6 +2004,10 @@
       const it = state.previewItems[idx];
       const nextOp = nextAction === 'trash' ? 'trash' : 'move';
       it.op_type = nextOp;
+      if (it.item_id != null) {
+        if (nextOp === 'trash') state.previewTouchedIds.add(Number(it.item_id));
+        else state.previewTouchedIds.delete(Number(it.item_id));
+      }
       state.previewSelected.delete(idx);
       const tile = grid ? grid.querySelector(`.preview-tile[data-idx="${idx}"]`) : null;
       if (!tile) return;
@@ -2014,6 +2025,7 @@
       if (cb) cb.checked = false;
     });
     updatePreviewBulkBar();
+    persistUiState();
     await refreshFoldersHeaderCounters();
     if (uniq.length > 1) {
       toast(nextAction === 'trash'
@@ -2038,6 +2050,9 @@
     });
     if (state.previewMonth) params.set('month', state.previewMonth);
     if (state.previewQuery.trim()) params.set('q', state.previewQuery.trim());
+    if (state.previewScope === 'keep' && state.previewTouchedIds.size > 0) {
+      params.set('keep_visible_ids', Array.from(state.previewTouchedIds).join(','));
+    }
 
     const data = await api(`/api/session/${state.session.session_id}/apply-preview?${params.toString()}`);
     state.previewItems = data.items || [];
@@ -2396,10 +2411,10 @@
         });
 
         const openMonthPreview = (mediaFilter = 'all') => {
-          state.previewScope = 'all';
+          state.previewScope = 'keep';
           state.previewMedia = mediaFilter;
           document.querySelectorAll('#preview-scope-pills .pill').forEach((p) => {
-            p.classList.toggle('active', p.dataset.pscope === 'all');
+            p.classList.toggle('active', p.dataset.pscope === 'keep');
           });
           document.querySelectorAll('#preview-media-pills .pill').forEach((p) => {
             p.classList.toggle('active', p.dataset.pmedia === mediaFilter);
