@@ -439,6 +439,12 @@
           <button type="button" class="btn secondary sm" id="btn-preview-clear-sel" disabled data-tip="Снять все отметки">Снять выбор</button>
           <button type="button" class="btn danger sm" id="btn-preview-trash-sel" disabled data-tip="Перенести все отмеченные файлы в корзину (оставаясь на месте)">🗑 В корзину (0)</button>
           <button type="button" class="btn success sm" id="btn-preview-keep-sel" disabled data-tip="Вернуть все отмеченные файлы в архив (оставаясь на месте)">↩ В архив (0)</button>
+          <div class="preview-limit-ctrl">
+            <span class="small muted">На странице:</span>
+            <button type="button" class="btn secondary sm" data-plimit="20" data-tip="Показывать по 20 файлов на странице">20</button>
+            <button type="button" class="btn secondary sm active" data-plimit="50" data-tip="Показывать по 50 файлов на странице">50</button>
+            <button type="button" class="btn secondary sm" data-plimit="100" data-tip="Показывать по 100 файлов на странице">100</button>
+          </div>
         </div>
         <div class="pager top-pager" id="preview-pager-top"></div>
         <div id="preview-grid" class="preview-grid"></div>

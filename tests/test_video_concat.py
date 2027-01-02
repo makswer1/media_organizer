@@ -11,6 +11,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 import uvicorn
@@ -30,7 +31,7 @@ from media_organizer_v2.core.video_concat import (
     suggest_concat_groups,
     topic_similarity,
 )
-from media_organizer_v2.web.app import create_app
+from media_organizer_v2.web.app import _TaskState, create_app
 
 
 def _make_mp4(
@@ -183,6 +184,28 @@ def test_concat_copy_and_reencode_preserve_first_time(tmp_path: Path) -> None:
     assert not out_cancel.exists()
 
 
+def test_video_phase_progress_uses_duration_and_ffmpeg(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 100.0
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    task = _TaskState()
+    task.start("apply")
+    task.set_apply_plan(1000, [10, 90])
+    task.apply_progress(999, 1002, "photo")
+    task.update_sub(100, "done")
+    now += 10
+    task.apply_progress(1000, 1002, "video1")
+    assert task.snapshot()["phase_pct"] == 0
+    assert task.snapshot()["eta_sec"] is None
+    now += 10
+    task.apply_progress(1001, 1002, "video2")
+    task.update_sub(50, "encoding")
+    now += 45
+    snapshot = task.snapshot()
+    assert snapshot["phase_pct"] == 55
+    assert snapshot["eta_sec"] == 45
+    assert snapshot["elapsed_sec"] == 65
+
+
 def test_pipeline_concat_apply_and_undo_roundtrip(env_cfg: AppConfig) -> None:
     if find_binary("ffmpeg") is None:
         pytest.skip("ffmpeg missing")
@@ -205,6 +228,12 @@ def test_pipeline_concat_apply_and_undo_roundtrip(env_cfg: AppConfig) -> None:
         assert apply_res["merged_groups"] == 1
         assert apply_res["trashed"] == 2
         assert apply_res["failed"] == 0
+        run = db.get_run(apply_res["run_id"])
+        assert run and run["finished_at"]
+        merged = next(op for op in db.list_run_ops(run["run_id"]) if op["op_type"] == "concat_merged")
+        assert datetime.fromisoformat(run["created_at"]) <= datetime.fromisoformat(
+            merged["finished_at"]
+        ) <= datetime.fromisoformat(run["finished_at"])
 
         # Merged file exists in archive with first clip's timestamp (10.00 local Asia/Irkutsk)
         merged_files = list(env_cfg.archive_root.rglob("*.mp4"))
@@ -475,10 +504,25 @@ def test_manual_concat_group_with_single_clip_and_append(env_cfg: AppConfig) -> 
         assert g2["approved"] is True
 
         db.set_month_target(sid, "2025-05", None, "Жене 12 лет, Еве 6 лет")
-        from media_organizer_v2.core.executor import build_apply_plan
+        from media_organizer_v2.core.executor import build_apply_plan, concat_review
 
         _ops, concats, _trash = build_apply_plan(sid, env_cfg, db, "run_test_title")
         assert len(concats) == 1
         assert concats[0].dst.name == "001 2025-05-01 10.00 Жене 12 лет, Еве 6 лет Прогулка.mp4"
+
+        tz = ZoneInfo(env_cfg.timezone)
+        assert concat_review([g2], tz) == ("", [])
+        db.update_decisions(sid, [{"item_id": id2, "date_override": "2025-07-16"}])
+        token, warnings = concat_review(db.list_concat_groups(sid), tz)
+        assert token and "16.07.2025" in warnings[0]
+        with pytest.raises(ValueError, match="разные дни"):
+            apply_session(sid, env_cfg, db)
+        assert not db.list_runs() and v1.exists() and v2.exists()
+        build_apply_plan(sid, env_cfg, db, "confirmed", confirmed_concat=token)
+        db.update_decisions(sid, [{"item_id": id2, "date_override": "2025-07-17"}])
+        with pytest.raises(ValueError, match=r"17\.07\.2025"):
+            apply_session(sid, env_cfg, db, confirmed_concat=token)
+        g3 = db.update_concat_group(sid, g["group_id"], clips=[{"item_id": id2, "included": False}])
+        assert concat_review([g3], tz) == ("", [])
     finally:
         db.close()

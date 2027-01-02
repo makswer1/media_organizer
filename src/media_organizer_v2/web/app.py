@@ -27,7 +27,14 @@ from ..config import CULL_PRESETS, AppConfig, list_available_timezones, load_con
 from ..core.archive import EventFolder, scan_archive_folders
 from ..core.dates import compute_tz_info, is_video_file
 from ..core.db import StateDB
-from ..core.executor import apply_session, build_apply_plan, dir_size_bytes, empty_trash, undo_run
+from ..core.executor import (
+    apply_session,
+    build_apply_plan,
+    concat_review,
+    dir_size_bytes,
+    empty_trash,
+    undo_run,
+)
 from ..core.image_io import make_face_crop_bytes, make_preview_image_bytes, make_thumbnail_bytes
 from ..core.paths import build_month_rel_folder, is_path_within, plural_ru, sanitize_component
 from ..core.pipeline import ScanCancelledError, run_scan_pipeline
@@ -76,6 +83,9 @@ class _TaskState:
     started_at: float = 0.0
     last_update_at: float = 0.0
     finished_at: float = 0.0
+    phase_start: float = 0.0
+    move_total: int = 0
+    video_lengths: list[float] = field(default_factory=list)
     error: str = ""
     result: dict[str, Any] | None = None
     logs: list[str] = field(default_factory=list)
@@ -99,7 +109,25 @@ class _TaskState:
                 else 0
             )
             eta_sec: int | None = None
-            if self.running and self.total > 0 and self.done > 0:
+            phase_pct = None
+            if self.kind == "apply" and self.running and self.total:
+                # Перенос и кодирование имеют несопоставимую скорость.
+                weights = self.video_lengths
+                if self.done < self.move_total:
+                    fraction = self.done / self.move_total
+                elif weights:
+                    index = self.done - self.move_total
+                    processed = sum(weights[:index])
+                    if index < len(weights):
+                        processed += weights[index] * (self.sub_pct or 0) / 100
+                    fraction = processed / sum(weights)
+                else:
+                    fraction = 1.0
+                phase_pct = min(99.9, round(fraction * 100, 1))
+                phase_time = now - self.phase_start
+                if phase_time >= 5 and 0 < fraction < 1:
+                    eta_sec = max(1, round(phase_time * (1 - fraction) / fraction))
+            elif self.running and self.total > 0 and self.done > 0:
                 elapsed = max(0.1, now - self.started_at)
                 rate = self.done / elapsed
                 if rate > 0:
@@ -119,6 +147,9 @@ class _TaskState:
                 "elapsed_sec": elapsed_sec,
                 "idle_sec": idle_sec,
                 "eta_sec": eta_sec,
+                "phase_pct": phase_pct,
+                "move_total": self.move_total,
+                "video_total": len(self.video_lengths),
                 "error": self.error,
                 "result": self.result,
                 "logs": self.logs[-80:],
@@ -139,6 +170,9 @@ class _TaskState:
             self.sub_pct = None
             self.sub_detail = ""
             self.started_at = now
+            self.move_total = 0
+            self.video_lengths = []
+            self.phase_start = now
             self.last_update_at = now
             self.finished_at = 0.0
             self.error = ""
@@ -146,14 +180,31 @@ class _TaskState:
             self.logs = [f"[{datetime.now().strftime('%H:%M:%S')}] Запуск: {kind}"]
             self.cancel_event = threading.Event()
 
+    def set_apply_plan(self, moves: int, lengths: list[float]) -> None:
+        with self.lock:
+            self.move_total = moves
+            self.video_lengths = [max(1.0, length) for length in lengths]
+
+    def apply_progress(self, done: int, total: int, current: str) -> None:
+        video = bool(self.video_lengths) and done >= self.move_total
+        stages = 2 if self.move_total and self.video_lengths else 1
+        self.update_progress(
+            stages if video else 1, stages, "Склейка видео" if video else "Перемещение файлов",
+            done, total, current,
+        )
+
     def update_progress(
         self, stage_idx: int, stage_total: int, stage_name: str, done: int, total: int, current: str
     ) -> None:
         with self.lock:
             if stage_name != self.stage_name and stage_name:
+                self.phase_start = time.monotonic()
                 self.logs.append(
                     f"[{datetime.now().strftime('%H:%M:%S')}] [{stage_idx}/{stage_total}] {stage_name}"
                 )
+            if self.kind == "apply":
+                self.sub_pct = None
+                self.sub_detail = ""
             self.stage_idx = stage_idx
             self.stage_total = stage_total
             self.stage_name = stage_name
@@ -1319,7 +1370,7 @@ def create_app(config_path: Path, *, enable_faces: bool = True) -> FastAPI:
         return JSONResponse({"ok": True})
 
     @app.post("/api/session/{sid}/apply")
-    def api_apply_session(sid: str) -> JSONResponse:
+    def api_apply_session(sid: str, confirmed_concat: str = "") -> JSONResponse:
         _ensure_idle()
         cfg = _cfg()
         db = _db()
@@ -1331,6 +1382,13 @@ def create_app(config_path: Path, *, enable_faces: bool = True) -> FastAPI:
                 409,
                 "Сессия уже применена. Откатите предыдущий запуск или выполните новое сканирование.",
             )
+        token, warnings = concat_review(db.list_concat_groups(sid), ZoneInfo(cfg.timezone))
+        if token and token != confirmed_concat:
+            return JSONResponse(
+                {"detail": "Проверьте склейки за разные дни. " + ". ".join(warnings),
+                 "concat_token": token},
+                status_code=409,
+            )
         task_state.start("apply")
         cancel_ev = task_state.cancel_event
 
@@ -1340,15 +1398,10 @@ def create_app(config_path: Path, *, enable_faces: bool = True) -> FastAPI:
                     sid,
                     cfg,
                     db,
+                    confirmed_concat=confirmed_concat,
                     cancel_event=cancel_ev,
-                    progress_cb=lambda d, t, cur: task_state.update_progress(
-                        1,
-                        1,
-                        "Склейка видео" if cur.startswith("Склейка") else "Перемещение файлов",
-                        d,
-                        t,
-                        cur,
-                    ),
+                    plan_cb=task_state.set_apply_plan,
+                    progress_cb=task_state.apply_progress,
                     sub_cb=task_state.update_sub,
                     log_cb=task_state.append_log,
                 )
@@ -1379,6 +1432,14 @@ def create_app(config_path: Path, *, enable_faces: bool = True) -> FastAPI:
             else:
                 r["live_trash_bytes"] = dir_size_bytes(td) if exists else 0
             ops = ops_by_run.get(str(r["run_id"]), [])
+            if not r.get("finished_at") and r["status"] in ("applied", "partial", "cancelled"):
+                with contextlib.suppress(OSError):
+                    stamp = (td / "manifest.json").stat().st_mtime
+                    r["estimated_finish"] = datetime.fromtimestamp(stamp).astimezone().isoformat()
+            r["merges"] = [
+                {"name": Path(op["dst"]).name, "finished_at": op["finished_at"], "status": op["status"]}
+                for op in ops if op["op_type"] == "concat_merged"
+            ]
             moved_photos = 0
             moved_videos = 0
             trashed_photos = 0

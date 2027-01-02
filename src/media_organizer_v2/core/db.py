@@ -222,6 +222,10 @@ class StateDB:
             self.conn.commit()
 
     def _migrate(self) -> None:
+        for table in ("runs", "run_ops"):
+            columns = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            if "finished_at" not in columns:
+                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN finished_at TEXT")
         existing = {
             r["name"] for r in self.conn.execute("PRAGMA table_info(file_cache)").fetchall()
         }
@@ -1333,10 +1337,11 @@ class StateDB:
         with self._lock:
             self.conn.execute(
                 """
-                INSERT INTO run_ops (op_id, run_id, op_type, src, dst, status, error)
-                VALUES (?,?,?,?,?,?,?)
+                INSERT INTO run_ops (op_id, run_id, op_type, src, dst, status, error, finished_at)
+                VALUES (?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))
                 ON CONFLICT(run_id, op_id) DO UPDATE SET
                     status=excluded.status,
+                    finished_at=excluded.finished_at,
                     error=excluded.error
                 """,
                 (op_id, run_id, op_type, src, dst, status, error),
@@ -1361,7 +1366,8 @@ class StateDB:
     ) -> None:
         with self._lock:
             self.conn.execute(
-                "UPDATE runs SET status=?, moved_count=?, trashed_count=?, trashed_bytes=? "
+                "UPDATE runs SET status=?, moved_count=?, trashed_count=?, trashed_bytes=?, "
+                "finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') "
                 "WHERE run_id=?",
                 (status, moved_count, trashed_count, trashed_bytes, run_id),
             )
@@ -1391,7 +1397,8 @@ class StateDB:
         placeholders = ",".join("?" for _ in run_ids)
         with self._lock:
             rows = self.conn.execute(
-                f"SELECT run_id, op_type, src, dst, status FROM run_ops WHERE run_id IN ({placeholders})",
+                f"SELECT run_id, op_type, src, dst, status, finished_at FROM run_ops "
+                f"WHERE run_id IN ({placeholders}) ORDER BY rowid",
                 run_ids,
             ).fetchall()
         grouped: dict[str, list[dict[str, Any]]] = {rid: [] for rid in run_ids}

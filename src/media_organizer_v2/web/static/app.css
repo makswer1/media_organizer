@@ -2830,6 +2830,17 @@ body.cmp-open .toast {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.preview-limit-ctrl {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.preview-limit-ctrl .btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
 .preview-pick-cb {
   position: absolute;
   top: 8px;
@@ -2849,6 +2860,25 @@ body.cmp-open .toast {
   box-shadow: 0 0 0 2px var(--accent-ring), var(--shadow-sm);
 }
 
+.run-times, .merge-entry time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.65;
+}
+.run-times strong { display: block; color: var(--text); }
+.merge-history summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.merge-history > div { max-height: 36vh; overflow-y: auto; margin-top: 8px; }
+.merge-entry {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 18px;
+  padding: 5px 0;
+  border-top: 1px solid var(--border);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.merge-entry time { color: var(--muted); }
 .run-cell-sub {
   font-size: 12px;
   color: var(--muted);
@@ -3038,6 +3068,50 @@ body.cmp-open .toast {
   line-height: 1.45;
 }
 
+.range-picker {
+  width: min(940px, 94vw);
+  max-height: 92vh;
+  padding: 18px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.range-picker::backdrop { background: rgb(0 0 0 / 65%); }
+.range-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.range-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 8px;
+  max-height: 60vh;
+  overflow: auto;
+  margin-bottom: 14px;
+}
+.range-grid button {
+  display: grid;
+  gap: 4px;
+  padding: 5px;
+  background: var(--surface);
+  color: var(--text);
+  border: 2px solid var(--border);
+  border-radius: 9px;
+  cursor: pointer;
+}
+.range-grid button:hover,
+.range-grid button[aria-pressed="true"] { border-color: var(--accent); }
+.range-grid button[aria-pressed="true"] { background: var(--accent); color: #101722; }
+.range-grid img {
+  width: 100%;
+  height: 100px;
+  object-fit: cover;
+  border-radius: 5px;
+}
+.sr-pick { white-space: normal; }
 .m-suffix-box {
   margin-top: 10px;
   display: flex;

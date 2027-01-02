@@ -17,6 +17,7 @@
     concat: 'Склейка видео',
   };
   const PREVIEW_THUMB_KEY = 'mo2_preview_thumb_px';
+  const PREVIEW_LIMIT_KEY = 'mo2_preview_limit';
   const PREVIEW_THUMB_MIN = 140;
   const PREVIEW_THUMB_MAX = 680;
   const PREVIEW_THUMB_DEFAULT = 340;
@@ -58,6 +59,14 @@
     return PREVIEW_THUMB_DEFAULT;
   }
 
+  function loadSavedPreviewLimit() {
+    try {
+      const raw = Number(localStorage.getItem(PREVIEW_LIMIT_KEY));
+      if (raw === 20 || raw === 50 || raw === 100) return raw;
+    } catch {}
+    return 50;
+  }
+
   const state = {
     view: 'start',
     reviewTab: 'series',
@@ -91,6 +100,7 @@
     // Folders apply preview
     previewScope: 'keep',
     previewTouchedIds: new Set(),
+    previewLimit: loadSavedPreviewLimit(),
     previewMedia: 'all',
     previewTzOnly: false,
     previewMonth: '',
@@ -496,7 +506,11 @@
     const mergedHeaders = { ...(opts.headers || {}), 'X-MO2-Client': '1' };
     const r = await fetch(url, { ...opts, headers: mergedHeaders });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.detail || data.error || `HTTP ${r.status}`);
+    if (!r.ok) {
+      const error = new Error(data.detail || data.error || `HTTP ${r.status}`);
+      error.concatToken = data.concat_token;
+      throw error;
+    }
     return data;
   }
 
@@ -873,12 +887,19 @@
         $('btn-cancel-task').classList.remove('hidden');
         banner.classList.remove('hidden');
 
-        const pct = t.total > 0 ? Math.min(100, Math.round((t.done / t.total) * 100)) : 0;
+        const pct = t.phase_pct ?? (t.total > 0 ? Math.min(100, Math.round((t.done / t.total) * 100)) : 0);
         const barIndet = t.total === 0;
         const stageLabel = t.stage_total > 1
           ? `[${t.stage_idx}/${t.stage_total}] ${t.stage_name}`
           : (t.stage_name || kindRu);
-        const etaStr = fmtEta(t.eta_sec);
+        const videoStage = t.kind === 'apply' && t.video_total && t.done >= t.move_total;
+        const etaStr = t.kind !== 'apply' ? fmtEta(t.eta_sec) : t.eta_sec
+          ? `до конца этапа ≈ ${fmtElapsed(t.eta_sec)} · около ${new Date(Date.now() + t.eta_sec * 1000).toLocaleTimeString('ru-RU')}`
+          : 'Оцениваю время этапа…';
+        const progressText = t.kind !== 'apply' ? `${t.done} / ${t.total} (${pct}%)`
+          : videoStage
+            ? `${pct}% по длительности · обработано групп ${t.done - t.move_total} из ${t.video_total} · перенос файлов ${t.move_total} из ${t.move_total}`
+            : `Обработано файлов ${t.done} из ${t.move_total} (${pct}%)${t.video_total ? ' · далее склеек ' + t.video_total : ''}`;
         const idleNote = t.idle_sec >= 8 && !t.sub_detail ? ` · обработка файла (${t.idle_sec} с)...` : '';
 
         // Global banner (always visible)
@@ -887,7 +908,7 @@
         $('gb-eta').textContent = etaStr;
         $('gb-bar').classList.toggle('indeterminate', barIndet);
         if (!barIndet) $('gb-bar').style.width = `${pct}%`;
-        $('gb-counter').textContent = t.total > 0 ? `${t.done} / ${t.total} (${pct}%)${idleNote}` : `Выполняется...${idleNote}`;
+        $('gb-counter').textContent = t.total > 0 ? progressText + idleNote : `Выполняется...${idleNote}`;
         $('gb-current').textContent = t.current || '';
         $('gb-log').textContent = (t.logs || []).join('\n');
         $('gb-log').scrollTop = $('gb-log').scrollHeight;
@@ -906,9 +927,9 @@
           renderSubProgress('task-sub-wrap', 'task-sub-bar', 'task-sub-detail', t.sub_pct, t.sub_detail);
         } else if (t.kind === 'apply') {
           $('apply-progress').classList.remove('hidden');
-          $('apply-stage').textContent = `${stageLabel} · прошло ${fmtElapsed(t.elapsed_sec)}`;
+          $('apply-stage').textContent = `${stageLabel} · прошло ${fmtElapsed(t.elapsed_sec)} · ${etaStr}`;
           $('apply-bar').style.width = `${pct}%`;
-          $('apply-counter').textContent = `${t.done} / ${t.total} (${pct}%)`;
+          $('apply-counter').textContent = t.total ? progressText : 'Подготовка плана…';
           $('apply-current').textContent = t.current || '';
           renderSubProgress('apply-sub-wrap', 'apply-sub-bar', 'apply-sub-detail', t.sub_pct, t.sub_detail);
         } else if (t.kind === 'undo') {
@@ -1538,6 +1559,10 @@
     renderConcat();
   }
 
+  function clipDay(c) {
+    return (c.user_date_override || c.date_iso || '').slice(0, 10);
+  }
+
   function renderConcat() {
     const groups = state.concatGroups;
     const unassigned = state.unassignedVideos;
@@ -1551,13 +1576,22 @@
       listEl.innerHTML = groups
         .map((g, gi) => {
           const canApprove = g.included_count >= 2;
+          const days = new Map();
+          for (const clip of g.clips) {
+            const day = clipDay(clip);
+            if (clip.included && day) days.set(day, (days.get(day) || 0) + 1);
+          }
+          const dayButtons = days.size > 1 ? '⚠ Разные дни. Отметить клипы за ' +
+            Array.from(days, ([day, count]) =>
+              `<button type="button" class="btn secondary sm" data-pick-day="${esc(day)}">${esc(day.split('-').reverse().join('.'))} (${count})</button>`
+            ).join(' ') : '';
           const addOpts = unassigned.length
             ? `<option value="">+ Добавить видео в эту группу...</option>` +
               unassigned.map((v) => `<option value="${v.item_id}">${esc(baseName(v.path))} (${fmtDtShort(v.date_iso)}, ${fmtDur(v.duration_sec)})</option>`).join('')
             : '';
           const clipsHtml = g.clips
             .map((c, cIdx) => {
-              const gapTxt = c.gap_sec != null ? `+${Math.round(c.gap_sec / 60)} мин` : '1-й клип';
+              const gapTxt = c.gap_sec != null ? `+${Math.round(c.gap_sec / 60)} мин` : (cIdx ? 'Добавлен вручную' : '1-й клип');
               const simTxt = c.similarity != null ? ` · сходство ${Math.round(c.similarity * 100)}%` : '';
               return `
                 <div class="concat-clip ${c.included ? '' : 'excluded'}" data-item-id="${c.item_id}">
@@ -1605,6 +1639,7 @@
                   <button type="button" class="btn danger sm" data-trash-group data-tip="Отправить все клипы этой группы в корзину и удалить группу">🗑 Удалить группу</button>
                 </div>
               </div>
+              ${dayButtons}
               <div class="concat-clips-row">${clipsHtml}</div>
               ${unassigned.length ? `
                 <div class="concat-add-row">
@@ -1629,6 +1664,16 @@
           }
           return pickedIds;
         };
+        card.querySelectorAll('[data-pick-day]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            card.querySelectorAll('.concat-clip-cb').forEach((cb, i) => {
+              const clip = g.clips[i];
+              cb.checked = clip.included && clipDay(clip) === btn.dataset.pickDay;
+              cb.closest('.concat-clip').classList.toggle('picked', cb.checked);
+            });
+            syncClipPicks();
+          });
+        });
         card.querySelectorAll('.concat-clip-cb').forEach((cb) => {
           cb.addEventListener('click', (ev) => {
             ev.stopPropagation();
@@ -1803,18 +1848,13 @@
     const targetSel = $('concat-target-group');
     const addToGroupBtn = $('btn-concat-add-to-group');
     if (targetSel && addToGroupBtn) {
-      const prevVal = targetSel.value;
       const newOpt = '<option value="__new__">✨ + Новая группа</option>';
       const groupOpts = groups.map((g, gi) => {
-        const lbl = g.title ? `Группа #${gi + 1} · ${g.title}` : `Группа #${gi + 1} (${fmtDtShort(g.start_iso)})`;
+        const lbl = `Группа #${gi + 1} (${fmtDtShort(g.start_iso)}) ${g.title || ''}`;
         return `<option value="${esc(g.group_id)}">→ ${esc(lbl)}</option>`;
       }).join('');
       targetSel.innerHTML = newOpt + groupOpts;
-      if (prevVal && (prevVal === '__new__' || groups.some((g) => g.group_id === prevVal))) {
-        targetSel.value = prevVal;
-      } else {
-        targetSel.value = groups.length ? groups[0].group_id : '__new__';
-      }
+      targetSel.value = '__new__';
       targetSel.classList.remove('hidden');
       addToGroupBtn.classList.remove('hidden');
     }
@@ -1926,6 +1966,18 @@
     if (slider) slider.value = String(clamped);
     const valEl = $('preview-size-val');
     if (valEl) valEl.textContent = `${clamped} px`;
+    document.querySelectorAll('[data-plimit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = Number(btn.dataset.plimit);
+        if (val !== 20 && val !== 50 && val !== 100) return;
+        state.previewLimit = val;
+        try { localStorage.setItem(PREVIEW_LIMIT_KEY, String(val)); } catch {}
+        document.querySelectorAll('[data-plimit]').forEach((b) => {
+          b.classList.toggle('active', Number(b.dataset.plimit) === val);
+        });
+        loadApplyPreview(0);
+      });
+    });
     document.querySelectorAll('[data-tsize]').forEach((btn) => {
       btn.classList.toggle('active', Number(btn.dataset.tsize) === clamped);
     });
@@ -1952,6 +2004,8 @@
     persistUiState();
     if (shouldLoad && state.foldersTab === 'preview' && state.session) {
       loadApplyPreview(state.previewOffset);
+    } else if (shouldLoad && mPane) {
+      mPane.querySelectorAll('.month-card').forEach((card) => card.dispatchEvent(new Event('refresh-range')));
     }
   }
 
@@ -2046,7 +2100,7 @@
       media: state.previewMedia,
       tz_only: state.previewTzOnly ? 'true' : 'false',
       offset: String(state.previewOffset),
-      limit: '120',
+      limit: String(state.previewLimit),
     });
     if (state.previewMonth) params.set('month', state.previewMonth);
     if (state.previewQuery.trim()) params.set('q', state.previewQuery.trim());
@@ -2199,8 +2253,8 @@
       });
     });
 
-    renderPager('preview-pager-top', state.previewTotal, state.previewOffset, 120, loadApplyPreview);
-    renderPager('preview-pager', state.previewTotal, state.previewOffset, 120, loadApplyPreview);
+    renderPager('preview-pager-top', state.previewTotal, state.previewOffset, state.previewLimit, loadApplyPreview);
+    renderPager('preview-pager', state.previewTotal, state.previewOffset, state.previewLimit, loadApplyPreview);
   }
 
   function combineEventName(base, suffix, enabled) {
@@ -2213,15 +2267,126 @@
   }
 
   function _defaultSuffixRule(m) {
+    const day = m.min_date || `${m.month_key}-01`;
     return {
       enabled: true,
-      mode: 'nnn',
+      mode: 'date',
       from_nnn: m.start_nnn || 1,
-      to_nnn: null,
-      from_date: m.min_date || `${m.month_key}-01`,
-      to_date: '',
+      to_nnn: m.start_nnn || 1,
+      from_date: day,
+      to_date: day,
       text: '',
     };
+  }
+
+  async function loadRangeFiles(sid, month) {
+    const files = [];
+    let offset = 0;
+    while (true) {
+      const params = new URLSearchParams({ month, scope: 'keep', offset, limit: 500 });
+      const data = await api(`/api/session/${sid}/apply-preview?${params}`);
+      for (const item of data.items) {
+        if (item.is_companion) continue;
+        const [num, day] = item.dst_name.split(' ', 2);
+        files.push({ ...item, num: Number(num), day });
+      }
+      offset += data.items.length;
+      if (!data.items.length || offset >= data.total) return files;
+    }
+  }
+
+  function filesInRange(files, rule) {
+    const date = rule.mode === 'date';
+    const start = date ? rule.from_date : rule.from_nnn;
+    const end = date ? rule.to_date : rule.to_nnn;
+    return files.filter((file) => {
+      const value = date ? file.day : file.num;
+      return (!start || value >= start) && (!end || value <= end);
+    });
+  }
+
+  function pickFileRange(month, onPick, matches = null) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'range-picker';
+    dialog.innerHTML = `
+      <div class="range-head">
+        <strong>Файлы за ${esc(month)}</strong>
+        <button type="button" class="btn secondary sm" data-close>${matches ? 'Закрыть' : 'Отмена'}</button>
+      </div>
+      <p aria-live="polite">${matches ? 'Файлов в диапазоне — ' + matches.length : 'Выберите первый файл диапазона.'}</p>
+      <div class="range-grid"></div>
+      <div class="range-head">
+        <button type="button" class="btn secondary sm" data-prev disabled>← Назад</button>
+        <span class="muted small"></span>
+        <button type="button" class="btn secondary sm" data-next disabled>Далее →</button>
+      </div>`;
+    document.body.append(dialog);
+    dialog.onclose = () => {
+      if (state.rangeDialog !== dialog && !dialog.open) dialog.remove();
+    };
+    dialog.querySelector('[data-close]').onclick = () => dialog.close();
+    dialog.showModal();
+    const grid = dialog.querySelector('.range-grid');
+    const prev = dialog.querySelector('[data-prev]');
+    const next = dialog.querySelector('[data-next]');
+    const sid = state.session.session_id;
+    const limit = 60;
+    let first = null;
+    async function page(offset) {
+      prev.disabled = next.disabled = true;
+      grid.textContent = 'Загрузка…';
+      try {
+        const params = new URLSearchParams({ month, scope: 'keep', offset, limit });
+        const data = matches
+          ? { items: matches.slice(offset, offset + limit), total: matches.length }
+          : await api(`/api/session/${sid}/apply-preview?${params}`);
+        if (!dialog.open) return;
+        grid.innerHTML = data.items.map((it, i) => {
+          const match = /^(\d+) (\d{4})-(\d{2})-(\d{2}) (\d{2})\.(\d{2})/.exec(it.dst_name);
+          if (!match || it.is_companion) return '';
+          const [, num, , mm, dd, hh, min] = match;
+          return `<button type="button" data-num="${num}" data-index="${offset + i}" title="${esc(it.src)}" ${matches ? '' : `aria-pressed="${first === Number(num)}"`}>
+            <img loading="lazy" alt="" src="${esc(thumbUrl(it.src, it.is_video, 320))}">
+            <strong>${it.is_video ? '▶ ' : ''}№ ${num}</strong>
+            <small>${dd}.${mm} · ${hh}:${min}</small>
+          </button>`;
+        }).join('') || 'На этой странице нет доступных файлов.';
+        grid.scrollTop = 0;
+        dialog.querySelector('.range-head span').textContent =
+          `Страница ${offset / limit + 1} из ${Math.max(1, Math.ceil(data.total / limit))}`;
+        prev.disabled = offset === 0;
+        next.disabled = offset + limit >= data.total;
+        prev.onclick = () => page(offset - limit);
+        next.onclick = () => page(offset + limit);
+      } catch (e) {
+        grid.textContent = e.message;
+      }
+    }
+    grid.onclick = (event) => {
+      const tile = event.target.closest('[data-num]');
+      if (!tile) return;
+      if (matches) {
+        const files = matches.map((it) => ({
+          ...it, path: it.src, effective_action: 'keep', _fromPreview: true,
+          src_name: it.op_type === 'concat' ? 'Первый клип будущей склейки' : it.src_name,
+        }));
+        const index = Number(tile.dataset.index);
+        state.rangeDialog = dialog;
+        dialog.close();
+        openLightbox(files[index], files, index);
+        return;
+      }
+      const n = Number(tile.dataset.num);
+      if (first === null) {
+        first = n;
+        tile.setAttribute('aria-pressed', 'true');
+        dialog.querySelector('p').textContent = `Выбран № ${n}. Укажите последний файл или нажмите тот же ещё раз для одного файла.`;
+      } else {
+        dialog.close();
+        onPick(Math.min(first, n), Math.max(first, n));
+      }
+    };
+    page(0);
   }
 
   function _formatRulePreview(rule, baseName, sampleDate, nnnWidth = 3) {
@@ -2389,7 +2554,49 @@
           return localRules.map((r) => ({ ...r, enabled: true }));
         };
 
+        let rangeFiles = null;
+        let loading = null;
+        const refreshCounts = () => {
+          if (!sufCb.checked || !localRules.length || !card.isConnected) return;
+          const buttons = sufRulesWrap.querySelectorAll('.sr-count');
+          if (!rangeFiles) {
+            buttons.forEach((btn) => {
+              btn.disabled = true;
+              btn.textContent = 'Считаю фото и видео…';
+            });
+            if (loading) return;
+            const request = loading = loadRangeFiles(state.session.session_id, mk);
+            request.then((files) => {
+              if (request !== loading) return;
+              rangeFiles = files;
+              loading = null;
+              refreshCounts();
+            }).catch(() => {
+              if (request !== loading) return;
+              loading = null;
+              sufRulesWrap.querySelectorAll('.sr-count').forEach((btn) => {
+                btn.disabled = false;
+                btn.textContent = 'Не удалось посчитать · Повторить';
+                btn.onclick = refreshCounts;
+              });
+            });
+            return;
+          }
+          buttons.forEach((btn, idx) => {
+            const matches = filesInRange(rangeFiles, localRules[idx]);
+            const videos = matches.filter((it) => it.is_video).length;
+            btn.disabled = !matches.length;
+            btn.textContent = `📷 ${matches.length - videos} фото · 🎬 ${videos} видео` +
+              (matches.length ? ' · Миниатюры →' : '');
+            btn.onclick = () => pickFileRange(mk, null, matches);
+          });
+        };
+        card.addEventListener('refresh-range', () => {
+          rangeFiles = loading = null;
+          refreshCounts();
+        });
         const updateSuffixPreview = () => {
+          refreshCounts();
           if (!sufPreview) return;
           if (!sufCb.checked) {
             sufPreview.textContent = '';
@@ -2445,6 +2652,10 @@
             body: JSON.stringify({ month_key: mk, ...payload }),
           });
           if (m) {
+            if ((m.selected_folder || '') !== (payload.target_folder || '') ||
+                (m.event_name || '') !== (payload.event_name || '')) {
+              rangeFiles = loading = null;
+            }
             m.event_name = payload.event_name || '';
             m.selected_folder = payload.target_folder || '';
             m.file_suffix_rules = payload.file_suffix_rules;
@@ -2485,8 +2696,8 @@
                   <div class="m-suffix-top-row">
                     <input type="text" class="sr-text" data-ridx="${idx}" value="${esc(r.text || '')}" placeholder="Например: поездка в Омск">
                     <select class="sr-mode" data-ridx="${idx}" data-tip="Выбрать правило применения суффикса">
-                      <option value="nnn" ${!isDate ? 'selected' : ''}>По номеру (счётчик)</option>
                       <option value="date" ${isDate ? 'selected' : ''}>По дате съёмки</option>
+                      <option value="nnn" ${!isDate ? 'selected' : ''}>По номеру файла</option>
                     </select>
                     ${delBtn}
                   </div>
@@ -2497,11 +2708,27 @@
                       <span>до конца</span>
                     </label>
                   </div>
+                  ${isDate ? '' : `
+                    <div class="muted small">Номер — первые цифры имени в архиве. Например, 012 означает № 12. Оба края диапазона включены.</div>
+                    <button type="button" class="btn secondary sm sr-pick" data-ridx="${idx}">Выбрать первый и последний файл по миниатюрам</button>
+                  `}
+                  <button type="button" class="btn secondary sm sr-count" disabled>Считаю фото и видео…</button>
                 </div>
               `;
             })
             .join('');
 
+          sufRulesWrap.querySelectorAll('.sr-pick').forEach((el) => {
+            el.addEventListener('click', () => {
+              const rule = localRules[Number(el.dataset.ridx)];
+              pickFileRange(mk, (from, to) => {
+                rule.from_nnn = from;
+                rule.to_nnn = to;
+                renderRules();
+                queueSave();
+              });
+            });
+          });
           sufRulesWrap.querySelectorAll('.sr-text').forEach((el) => {
             el.addEventListener('input', () => {
               localRules[Number(el.dataset.ridx)].text = el.value;
@@ -2513,7 +2740,10 @@
             el.addEventListener('change', () => {
               const r = localRules[Number(el.dataset.ridx)];
               r.mode = el.value === 'date' ? 'date' : 'nnn';
-              if (r.mode === 'date' && !r.from_date) r.from_date = (m && m.min_date) || `${mk}-01`;
+              if (r.mode === 'date' && !r.from_date) {
+                r.from_date = (m && m.min_date) || `${mk}-01`;
+                r.to_date = r.from_date;
+              }
               if (r.mode === 'nnn' && !r.from_nnn) r.from_nnn = (m && m.start_nnn) || 1;
               renderRules();
               updateSuffixPreview();
@@ -2523,7 +2753,12 @@
           sufRulesWrap.querySelectorAll('.sr-from-nnn').forEach((el) => {
             el.addEventListener('input', () => {
               const v = el.value ? Math.max(1, Number(el.value)) : 1;
-              localRules[Number(el.dataset.ridx)].from_nnn = v;
+              const r = localRules[Number(el.dataset.ridx)];
+              if (r.to_nnn != null && (r.to_nnn === r.from_nnn || r.to_nnn < v)) {
+                r.to_nnn = v;
+                el.closest('.m-suffix-rule').querySelector('.sr-to-nnn').value = v;
+              }
+              r.from_nnn = v;
               queueSave();
             });
           });
@@ -2536,14 +2771,22 @@
           });
           sufRulesWrap.querySelectorAll('.sr-from-date').forEach((el) => {
             el.addEventListener('change', () => {
-              localRules[Number(el.dataset.ridx)].from_date = el.value;
+              const r = localRules[Number(el.dataset.ridx)];
+              const end = el.closest('.m-suffix-rule').querySelector('.sr-to-date');
+              if (!end.disabled && (!r.to_date || r.to_date === r.from_date || r.to_date < el.value)) {
+                r.to_date = el.value;
+                end.value = el.value;
+              }
+              r.from_date = el.value;
               updateSuffixPreview();
               save().catch(() => {});
             });
           });
           sufRulesWrap.querySelectorAll('.sr-to-date').forEach((el) => {
             el.addEventListener('change', () => {
-              localRules[Number(el.dataset.ridx)].to_date = el.value;
+              const r = localRules[Number(el.dataset.ridx)];
+              if (!el.value || el.value < r.from_date) el.value = r.from_date;
+              r.to_date = el.value;
               updateSuffixPreview();
               save().catch(() => {});
             });
@@ -2553,7 +2796,7 @@
               const idx = Number(el.dataset.ridx);
               const r = localRules[idx];
               if (r.mode === 'date') {
-                r.to_date = el.checked ? '' : ((m && m.max_date) || r.from_date || `${mk}-28`);
+                r.to_date = el.checked ? '' : (r.from_date || (m && m.min_date) || `${mk}-01`);
               } else {
                 r.to_nnn = el.checked ? null : ((m && m.end_nnn) || r.from_nnn || 1);
               }
@@ -2637,6 +2880,10 @@
 
   // ==================== HISTORY & TRASH ====================
 
+  function runTime(iso) {
+    return iso ? new Date(iso).toLocaleString('ru-RU') : 'Нет отметки';
+  }
+
   async function loadRuns() {
     const data = await api('/api/runs');
     const runs = data.runs || [];
@@ -2649,8 +2896,7 @@
       <table>
         <thead>
           <tr>
-            <th>Дата</th>
-            <th>Run ID</th>
+            <th>Перенос · местное время</th>
             <th>В архив</th>
             <th>Куда перенесено</th>
             <th>В корзину</th>
@@ -2662,7 +2908,13 @@
         <tbody>
           ${runs
             .map((r) => {
-              const dt = (r.created_at || '').slice(0, 16).replace('T', ' ');
+              const end = r.finished_at || r.estimated_finish;
+              const approx = !r.finished_at && end ? '≈ ' : '';
+              const duration = end ? fmtElapsed((Date.parse(end) - Date.parse(r.created_at)) / 1000) : '';
+              const timeline = (r.merges || []).map((op) =>
+                `<div class="merge-entry"><time>${runTime(op.finished_at)}</time>
+                <span>${op.status === 'failed' ? 'Ошибка · ' : ''}${esc(op.name)}</span></div>`
+              ).join('');
               const canUndo = r.status === 'applied' || r.status === 'partial' || r.status === 'cancelled';
               const canEmpty = r.trash_exists && r.status !== 'purged' && r.status !== 'undone' && r.status !== 'running';
               const statusRu = { applied: 'применён', partial: 'частично', cancelled: 'отменён', undone: 'откачен', purged: 'корзина очищена', running: 'выполняется' }[r.status] || r.status;
@@ -2689,8 +2941,12 @@
               }
               return `
                 <tr>
-                  <td>${esc(dt)}</td>
-                  <td><code>${esc(r.run_id)}</code></td>
+                  <td class="run-times" title="ID запуска ${esc(r.run_id)}">
+                    <div>Начало · ${runTime(r.created_at)}</div>
+                    <strong>Конец · ${r.status === 'running' ? 'в работе' : approx + runTime(end)}</strong>
+                    ${duration ? `<div>Длительность · ${approx}${duration}</div>` : ''}
+                    ${approx ? '<div class="run-cell-sub">По времени записи manifest.json</div>' : ''}
+                  </td>
                   <td><strong>${r.moved_count}</strong>${movedSub}</td>
                   <td>${foldersHtml}</td>
                   <td><strong>${r.trashed_count}</strong>${trashedSub}</td>
@@ -2703,6 +2959,10 @@
                     </div>
                   </td>
                 </tr>
+                ${timeline ? `<tr><td colspan="7"><details class="merge-history">
+                  <summary>Склейки · ${r.merges.length} · ${r.finished_at ? 'время завершения каждого файла' : 'время отдельных файлов не записано'}</summary>
+                  <div>${timeline}</div>
+                </details></td></tr>` : ''}
               `;
             })
             .join('')}
@@ -2876,6 +3136,10 @@
     if (trashBanner) trashBanner.classList.add('hidden');
     $('lb-content').innerHTML = '';
     state.lbCurrentFile = null;
+    if (state.rangeDialog) {
+      state.rangeDialog.showModal();
+      state.rangeDialog = null;
+    }
     state.lbList = null;
     state.lbIdx = -1;
     state.lbOnChange = null;
@@ -3591,6 +3855,18 @@
       clearTimeout(state.previewSearchTimer);
       state.previewSearchTimer = setTimeout(() => loadApplyPreview(0), 220);
     });
+    document.querySelectorAll('[data-plimit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = Number(btn.dataset.plimit);
+        if (val !== 20 && val !== 50 && val !== 100) return;
+        state.previewLimit = val;
+        try { localStorage.setItem(PREVIEW_LIMIT_KEY, String(val)); } catch {}
+        document.querySelectorAll('[data-plimit]').forEach((b) => {
+          b.classList.toggle('active', Number(b.dataset.plimit) === val);
+        });
+        loadApplyPreview(0);
+      });
+    });
     document.querySelectorAll('[data-tsize]').forEach((btn) => {
       btn.addEventListener('click', () => setPreviewThumbSize(Number(btn.dataset.tsize)));
     });
@@ -3603,7 +3879,17 @@
       if (!state.session) return;
       if (!(await confirmDialog('Применить изменения?', 'Файлы будут перенесены в архив и в единую корзину. Всё можно откатить в «Истории».', { okText: 'Применить', okClass: 'btn primary' }))) return;
       try {
-        await api(`/api/session/${state.session.session_id}/apply`, { method: 'POST' });
+        const url = `/api/session/${state.session.session_id}/apply`;
+        try {
+          await api(url, { method: 'POST' });
+        } catch (e) {
+          if (!e.concatToken) throw e;
+          const proceed = await confirmDialog('Склеить видео разных дней?', e.message +
+            '. Каждая группа станет одним файлом с датой первого клипа. Для исправления откройте раздел склейки.',
+            { okText: 'Склеить и применить' });
+          if (!proceed) return;
+          await api(`${url}?confirmed_concat=${encodeURIComponent(e.concatToken)}`, { method: 'POST' });
+        }
         startPolling();
       } catch (e) {
         toast(e.message);
@@ -3820,6 +4106,9 @@
   async function init() {
     applyTheme(document.documentElement.dataset.theme || 'dark');
     setPreviewThumbSize(state.previewThumbSize);
+    document.querySelectorAll('[data-plimit]').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.plimit) === state.previewLimit);
+    });
     initTooltips();
     bindEvents();
     await loadConfig();

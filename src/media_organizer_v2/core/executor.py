@@ -12,6 +12,7 @@ import shutil
 import threading
 import time
 import uuid
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -28,6 +29,7 @@ from .paths import (
     format_archive_filename,
     is_path_within,
     long_path,
+    plural_ru,
     sanitize_component,
 )
 from .video_concat import concat_videos
@@ -55,6 +57,7 @@ class PlannedConcat:
     first_dt: datetime
     dst: Path
     trash_dsts: list[Path]
+    duration_sec: float
 
 
 def _op_id(op_type: str, src: Path, dst: Path) -> str:
@@ -261,11 +264,34 @@ def _match_file_suffix(rules: list[dict[str, Any]], *, nnn: int, dt: datetime) -
     return ", ".join(matched)
 
 
+def concat_review(groups: list[dict[str, Any]], tz: ZoneInfo) -> tuple[str, list[str]]:
+    """Подтверждение привязано к составу, датам и порядку клипов разных дней."""
+    warnings = []
+    selection = []
+    for number, group in enumerate(groups, 1):
+        if not group["approved"]:
+            continue
+        clips = [
+            (c["item_id"], _effective_dt(c, tz).strftime("%d.%m.%Y"))
+            for c in group["clips"] if c["included"]
+        ]
+        days = Counter(day for _, day in clips)
+        if len(days) > 1:
+            selection.append((group["group_id"], clips))
+            counts = ", ".join(f"{day} × {count}" for day, count in days.items())
+            unit = plural_ru(len(clips), ("клип", "клипа", "клипов"))
+            warnings.append(f"Группа #{number} ({len(clips)} {unit}) — {counts}")
+    token = hashlib.sha256(json.dumps(selection).encode()).hexdigest() if selection else ""
+    return token, warnings
+
+
 def build_apply_plan(
     session_id: str,
     cfg: AppConfig,
     db: StateDB,
     run_id: str,
+    *,
+    confirmed_concat: str | None = None,
 ) -> tuple[list[PlannedOp], list[PlannedConcat], Path]:
     """Строит детерминированный план перемещений, парных файлов и склеек видео."""
     tz = ZoneInfo(cfg.timezone)
@@ -273,6 +299,10 @@ def build_apply_plan(
     month_targets = db.get_month_targets(session_id)
     events_by_month = scan_archive_folders(cfg.archive_root)
     concat_groups = db.list_concat_groups(session_id)
+    if confirmed_concat is not None:
+        token, warnings = concat_review(concat_groups, tz)
+        if token and token != confirmed_concat:
+            raise ValueError("Проверьте склейки за разные дни. " + ". ".join(warnings))
 
     trash_dir = cfg.trash_root / run_id
     reserved: set[str] = set()
@@ -401,6 +431,7 @@ def build_apply_plan(
                     first_dt=dt,
                     dst=dst,
                     trash_dsts=trash_dsts,
+                    duration_sec=sum(float(c.get("duration_sec") or 0) for c in inc_clips),
                 )
             )
             continue
@@ -467,6 +498,8 @@ def apply_session(
     cfg: AppConfig,
     db: StateDB,
     *,
+    confirmed_concat: str = "",
+    plan_cb: Callable[[int, list[float]], None] | None = None,
     cancel_event: threading.Event | None = None,
     progress_cb: ExecProgressCB | None = None,
     sub_cb: SubProgressCB | None = None,
@@ -482,7 +515,9 @@ def apply_session(
     )
     if sub_cb:
         sub_cb(None, "Подготовка плана операций...")
-    ops, concats, trash_dir = build_apply_plan(session_id, cfg, db, run_id)
+    ops, concats, trash_dir = build_apply_plan(
+        session_id, cfg, db, run_id, confirmed_concat=confirmed_concat
+    )
     created_at = datetime.now(timezone.utc).isoformat()
     db.create_run(run_id, session_id, created_at, str(trash_dir))
 
@@ -493,12 +528,14 @@ def apply_session(
     failed_count = 0
     manifest_ops: list[dict[str, str]] = []
     total = len(ops) + len(concats)
+    if plan_cb:
+        plan_cb(len(ops), [pc.duration_sec for pc in concats])
 
     for idx, op in enumerate(ops, 1):
         if cancel_event and cancel_event.is_set():
             break
         if progress_cb:
-            progress_cb(idx, total, op.src.name)
+            progress_cb(idx - 1, total, op.src.name)
         if sub_cb:
             sub_cb(None, "")
         try:
@@ -529,7 +566,7 @@ def apply_session(
         if cancel_event and cancel_event.is_set():
             break
         if progress_cb:
-            progress_cb(c_idx, total, f"Склейка видео ({c_num}/{len(concats)}): {pc.dst.name}")
+            progress_cb(c_idx - 1, total, f"Склейка видео ({c_num}/{len(concats)}): {pc.dst.name}")
         if log_cb:
             log_cb(f"Склейка видео ({c_num}/{len(concats)}): {len(pc.clips)} клипов -> {pc.dst.name}")
         clip_paths = [c[0] for c in pc.clips]
@@ -565,7 +602,7 @@ def apply_session(
         for (c_src, _c_root, c_sz), qdst in zip(pc.clips, pc.trash_dsts, strict=True):
             op_t = _op_id("trash", c_src, qdst)
             try:
-                _safe_move(c_src, qdst, sub_cb=sub_cb, cancel_event=None)
+                _safe_move(c_src, qdst, sub_cb=None, cancel_event=None)
                 db.record_run_op(run_id, op_t, "trash", str(c_src), str(qdst), "done")
                 manifest_ops.append({"type": "trash", "src": str(c_src), "dst": str(qdst)})
                 trashed_count += 1
@@ -600,6 +637,8 @@ def apply_session(
     else:
         status = "applied"
     db.finish_run(run_id, status, moved_count, trashed_count, trashed_bytes)
+    if progress_cb and status != "cancelled":
+        progress_cb(total, total, "Завершено")
     if status == "applied":
         db.update_session_status(session_id, "applied")
     return {
